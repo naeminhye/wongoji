@@ -4,6 +4,9 @@
  */
 export type PromptSource = "sample" | "text" | "image" | "mixed";
 
+/** tiêu đề đặt sẵn khi người dùng nhập đề mà không gõ tiêu đề */
+export const DEFAULT_PROMPT_TITLE = "Đề tự nhập";
+
 export interface WongojiPrompt {
   id: string;
   title: string;
@@ -608,7 +611,7 @@ export interface ModeConfig {
 }
 
 export const MODES: Record<"q53" | "q54" | "free", ModeConfig> = {
-  q53: { key: "q53", label: "Câu 53", desc: "Mô tả số liệu · 200–300자 · 30 điểm", min: 200, max: 300, minCells: 300, maxCells: 300, timer: 12 * 60, requiresPrompt: true },
-  q54: { key: "q54", label: "Câu 54", desc: "Nghị luận chủ đề · 600–700자 · 50 điểm", min: 600, max: 700, minCells: 700, maxCells: 700, timer: 40 * 60, requiresPrompt: true },
+  q53: { key: "q53", label: "Câu 53", desc: "Mô tả số liệu, 200–300자, 30 điểm", min: 200, max: 300, minCells: 300, maxCells: 300, timer: 12 * 60, requiresPrompt: true },
+  q54: { key: "q54", label: "Câu 54", desc: "Nghị luận chủ đề, 600–700자, 50 điểm", min: 600, max: 700, minCells: 700, maxCells: 700, timer: 40 * 60, requiresPrompt: true },
   free: { key: "free", label: "Viết tự do", desc: "Viết tự do, không giới hạn", min: 0, max: 0, minCells: 700, timer: 20 * 60, requiresPrompt: false },
 };

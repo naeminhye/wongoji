@@ -36,11 +36,11 @@ export interface TrainingPreset {
 /** Mốc thời gian gợi ý — theo đúng thời lượng làm bài chính thức của mỗi câu, cộng thêm một mốc "Nhanh" để luyện ngắn. */
 export const TRAINING_PRESETS: Record<"q53" | "q54", TrainingPreset[]> = {
   q53: [
-    { label: "Câu 53 — 12 phút", totalSecs: 12 * 60 },
-    { label: "Nhanh — 5 phút", totalSecs: 5 * 60 },
+    { label: "12 phút, như khi thi", totalSecs: 12 * 60 },
+    { label: "5 phút, luyện nhanh", totalSecs: 5 * 60 },
   ],
   q54: [
-    { label: "Câu 54 — 40 phút", totalSecs: 40 * 60 },
-    { label: "Nhanh — 10 phút", totalSecs: 10 * 60 },
+    { label: "40 phút, như khi thi", totalSecs: 40 * 60 },
+    { label: "10 phút, luyện nhanh", totalSecs: 10 * 60 },
   ],
 };

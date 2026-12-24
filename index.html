@@ -1,20 +1,22 @@
 <!doctype html>
-<html lang="en">
+<html lang="vi">
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>wongoji-topik</title>
+    <title>원고지 – Luyện viết TOPIK II</title>
 
-    <!-- Font cho nội dung trang giấy 원고지 (Gowun Batang mặc định + các lựa
-         chọn khác, xem data/fonts.ts) VÀ font cho phần UI/nội dung còn lại
-         (Noto Sans KR — hiện đại, rõ ràng hơn font hệ thống mặc định, hỗ trợ
-         đầy đủ cả tiếng Hàn lẫn tiếng Việt). -->
+    <!-- Chỉ các kiểu chữ TUỲ CHỌN cho trang giấy (menu Hiển thị, xem
+         data/fonts.ts). Font giao diện và Gowun Batang mặc định đi kèm app,
+         nạp ở src/main.tsx, nên mất Google Fonts thì app vẫn hiện đúng.
+         media="print" + onload: tải nền, mạng chậm không làm trang trắng chờ. -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Gowun+Batang:wght@400;700&family=Noto+Serif+KR:wght@400;700&family=Gothic+A1:wght@400;500;700&family=Nanum+Pen+Script&family=Dongle:wght@300;400;700&family=Gamja+Flower&family=Hi+Melody&family=Cute+Font&family=Noto+Sans+KR:wght@400;500;600;700&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Noto+Serif+KR:wght@400;700&family=Gothic+A1:wght@400;500;700&family=Nanum+Pen+Script&family=Dongle:wght@300;400;700&family=Gamja+Flower&family=Hi+Melody&family=Cute+Font&display=swap"
       rel="stylesheet"
+      media="print"
+      onload="this.media='all'"
     />
   </head>
   <body>

@@ -20,34 +20,58 @@
   --accent-soft: #e0a98f;
   --text: #e4e6df;
   --dim: #93a09a;
-  --danger: #c65b4e;
+  --danger: #e08375;
+  /* chữ trạng thái đặt trên nền UI (khác --grid/--accent vốn để tô mảng) */
+  --good-text: #8cc6a4;
+  --warn-text: #eb9a7e;
+  /* bút sửa bài: đọc được trên cả giấy lẫn nền bảng */
+  --proof: #d9603c;
+  /* hai màu nằm trên trang giấy, không đổi theo theme */
+  --paper-dim: #7a7363;
+  --select: #f3d9a4;
 
-  /* bo góc mềm cho khung UI (nút, thẻ, modal) — lưới 원고지 kẻ ô thì giữ
-     nguyên vuông vức vì bản chất là giấy kẻ ô thật, chỉ phần khung UI xung
-     quanh mới bo tròn cho bớt cứng nhắn. */
-  --radius-sm: 8px;
-  --radius-md: 12px;
-  --radius-lg: 18px;
+  /* mảng nền của nút/khay, thay cho viền: nút phân cấp bằng độ đậm của mảng */
+  --fill: rgba(214, 232, 221, 0.09);
+  --fill-hover: rgba(214, 232, 221, 0.16);
+  --thumb: #37443f;
+  --primary: #3f7a5c;
+  --primary-hover: #4a8a69;
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --shadow-md: 0 12px 36px rgba(0, 0, 0, 0.45);
+
+  /* bo góc cho khung UI — riêng lưới 원고지 giữ vuông vức như giấy thật */
+  --radius-sm: 10px;
+  --radius-md: 16px;
 
   color-scheme: dark;
 }
 
 :root[data-theme="light"] {
-  /* Trắng/xám trung tính thay vì vàng ngà — vàng trên nền sáng khó đọc.
-     Riêng --paper vẫn ngả ấm rất nhẹ để còn gợi cảm giác "giấy". */
-  --bg: #ffffff;
-  --bg-soft: #f4f4f1;
-  --line: #e2e0d8;
-  --paper: #fffefa;
+  /* Mặt bàn xám ngả xanh rất nhẹ, bảng và giấy trắng nổi lên trên — không
+     dùng vàng ngà vì khó đọc. --paper lấy đúng màu thẻ đề (--bg-soft)
+     để hai tờ nằm cạnh nhau trông cùng một loại giấy. */
+  --bg: #f1f4f1;
+  --bg-soft: #ffffff;
+  --line: #dde3dd;
+  --paper: var(--bg-soft);
   --paper-shadow: #eeece4;
   --grid: #3f7a5c;
   --grid-soft: #cdddc9;
   --ink: #201e18;
   --accent: #b1523a;
   --accent-soft: #dba084;
-  --text: #2c2a22;
-  --dim: #756f5c;
+  --text: #1f2a24;
+  --dim: #5a6860;
   --danger: #a8452f;
+  --good-text: #2f6a4c;
+  --warn-text: #a3442b;
+  --proof: #c0432a;
+  --fill: rgba(31, 74, 52, 0.08);
+  --fill-hover: rgba(31, 74, 52, 0.14);
+  --thumb: #ffffff;
+  --primary-hover: #346a4f;
+  --shadow-sm: 0 1px 2px rgba(24, 48, 36, 0.14);
+  --shadow-md: 0 12px 36px rgba(24, 48, 36, 0.18);
 
   color-scheme: light;
 }
@@ -65,10 +89,13 @@ body {
 body {
   background: var(--bg);
   color: var(--text);
-  /* Noto Sans KR trước — hiện đại, rõ ràng hơn font hệ thống mặc định, hỗ
-     trợ đủ tiếng Hàn lẫn tiếng Việt. Đây là font cho phần UI/nội dung chung
-     — trang giấy 원고지 dùng font riêng do người dùng chọn (data/fonts.ts). */
-  font-family: "Noto Sans KR", "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif;
+  /* Noto Sans KR (đi kèm app, nạp ở main.tsx) có đủ tiếng Hàn lẫn tiếng Việt. Khi
+     nó chưa tải được, font hệ thống có đủ dấu tiếng Việt phải đứng TRƯỚC các
+     font Hàn: Apple SD Gothic Neo, Malgun Gothic… có chữ Latin nhưng thiếu
+     "ồ", "ừ", "à", nên nếu đứng trước thì mỗi từ bị ghép từ hai font.
+     Không dùng system-ui vì trên Windows tiếng Hàn nó chính là Malgun Gothic.
+     Trang giấy 원고지 dùng font riêng do người dùng chọn (data/fonts.ts). */
+  font-family: "Noto Sans KR Variable", "Noto Sans KR", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
   font-size: 16px;
   -webkit-font-smoothing: antialiased;
 }
@@ -77,98 +104,1240 @@ body {
   min-height: 100vh;
 }
 
-button {
-  font-family: inherit;
+button,
+input,
+select,
+textarea {
+  font: inherit;
 }
 
-textarea::placeholder {
-  color: #9aa79f;
+::placeholder {
+  color: var(--dim);
+  opacity: 0.85;
 }
 
-/* ── shared control styles ───────────────────────────────────────────── */
+/* ── nút, ô nhập, khay chọn ──────────────────────────────────────────────
+   Ba bậc: .on (việc chính, tô xanh) > mặc định (mảng nhạt) > .quiet (chỉ chữ
+   và biểu tượng, hiện nền khi rê chuột). Không bậc nào có viền. */
+.wg-icon {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
 .wg-btn {
-  background: transparent;
-  border: 1px solid var(--line);
-  color: var(--text);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 38px;
+  padding: 0 14px;
+  border: 0;
   border-radius: var(--radius-sm);
-  padding: 8px 15px;
+  background: var(--fill);
+  color: var(--text);
   font-size: 14px;
+  font-weight: 500;
   cursor: pointer;
-  transition: border-color 0.15s, background 0.15s, transform 0.1s;
+  white-space: nowrap;
+  transition: background-color 0.12s, color 0.12s;
 }
-.wg-btn:hover:not(:disabled) {
-  border-color: var(--grid);
+.wg-btn.small {
+  min-height: 32px;
+  padding: 0 10px;
+  gap: 6px;
+  font-size: 13.5px;
 }
-.wg-btn:active:not(:disabled) {
-  transform: scale(0.97);
+.wg-btn.small .wg-icon {
+  width: 16px;
+  height: 16px;
+}
+.wg-btn.icon {
+  width: 38px;
+  padding: 0;
+  flex: none;
+}
+.wg-btn.quiet {
+  background: transparent;
+  color: var(--dim);
+}
+.wg-btn[aria-expanded="true"] {
+  background: var(--fill-hover);
+  color: var(--text);
+}
+/* chỉ khi có chuột: trên màn hình cảm ứng hover sẽ dính lại sau khi chạm */
+@media (hover: hover) {
+  .wg-btn:hover:not(:disabled) {
+    background: var(--fill-hover);
+    color: var(--text);
+  }
+  .wg-btn.quiet:hover:not(:disabled) {
+    background: var(--fill);
+  }
 }
 .wg-btn:disabled {
   opacity: 0.45;
   cursor: not-allowed;
 }
 .wg-btn.on {
-  background: var(--grid);
-  border-color: var(--grid);
-  color: #0c1210;
+  background: var(--primary);
+  color: #fff;
   font-weight: 600;
 }
-.wg-btn.danger:hover:not(:disabled) {
-  border-color: var(--danger);
+.wg-btn.on:hover:not(:disabled) {
+  background: var(--primary-hover);
+  color: #fff;
 }
-.wg-btn:focus-visible {
+.wg-btn.danger:not(:disabled) {
+  color: var(--danger);
+}
+.wg-btn.danger:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--danger) 14%, transparent);
+  color: var(--danger);
+}
+.wg-btn.danger.solid,
+.wg-btn.danger.solid:hover:not(:disabled) {
+  background: #a8452f;
+  color: #fff;
+}
+
+.wg-app :focus-visible,
+.wg-viewer :focus-visible,
+.wg-modal-overlay :focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 
-.wg-select {
-  background: transparent;
-  border: 1px solid var(--line);
-  color: var(--text);
+.wg-select,
+.wg-input {
+  width: 100%;
+  min-height: 38px;
+  padding: 8px 12px;
+  border: 1px solid transparent;
   border-radius: var(--radius-sm);
-  padding: 8px 10px;
+  background: var(--fill);
+  color: var(--text);
   font-size: 14px;
-  cursor: pointer;
 }
-.wg-select:hover {
+.wg-select:hover,
+.wg-input:hover {
+  background: var(--fill-hover);
+}
+.wg-app .wg-input:focus {
+  outline: none;
   border-color: var(--grid);
+  background: var(--bg-soft);
 }
-.wg-select:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
+.wg-select {
+  appearance: none;
+  padding-right: 34px;
+  cursor: pointer;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%237d8b83' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5.5 8l4.5 4.5L14.5 8'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+  background-size: 18px;
 }
 .wg-select option {
   background: var(--bg-soft);
   color: var(--text);
 }
+.wg-input {
+  line-height: 1.6;
+}
+textarea.wg-input {
+  padding: 10px 12px;
+  resize: vertical;
+}
 
-.wg-tab {
-  background: transparent;
+/* khay chọn một trong vài mục: mục đang chọn là miếng nổi trên khay */
+.wg-segment,
+.wg-side-tabs {
+  display: inline-flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 12px;
+  background: var(--fill);
+}
+.wg-segment button,
+.wg-side-tabs button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 14px;
   border: 0;
-  border-bottom: 2px solid transparent;
-  border-radius: 6px 6px 0 0;
+  border-radius: 9px;
+  background: transparent;
   color: var(--dim);
-  padding: 10px 8px;
-  margin-right: 10px;
-  font-size: 16px;
+  font-size: 14px;
+  font-weight: 500;
   cursor: pointer;
-  transition: background 0.15s, color 0.15s;
+  white-space: nowrap;
+  transition: background-color 0.12s, color 0.12s;
 }
-.wg-tab:hover {
-  background: var(--bg-soft);
+.wg-segment button:hover,
+.wg-side-tabs button:hover {
   color: var(--text);
 }
-.wg-tab.on {
+.wg-segment button[aria-pressed="true"],
+.wg-side-tabs button[aria-selected="true"] {
+  background: var(--thumb);
   color: var(--text);
-  border-bottom-color: var(--accent);
   font-weight: 600;
+  box-shadow: var(--shadow-sm);
 }
 
-.wg-panel {
-  border: 1px solid var(--line);
+.wg-hint {
+  margin: 10px 0 0;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--dim);
+}
+.wg-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* ── khung trang: đề bên trái, giấy bên phải như bàn thi ─────────────── */
+.wg-app {
+  max-width: 1560px;
+  margin: 0 auto;
+  padding: 0 24px 56px;
+}
+.wg-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 28px;
+  min-height: 64px;
+  margin-bottom: 12px;
+}
+.wg-header h1 {
+  margin: 0;
+  font-size: 21px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.wg-header h1 small {
+  margin-left: 6px;
+  font-size: 14px;
+  font-weight: 400;
+  color: var(--dim);
+}
+.wg-modes {
+  display: flex;
+  gap: 4px;
+}
+.wg-modes button {
+  position: relative;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--dim);
+  font-size: 15.5px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.wg-modes button:hover {
+  color: var(--text);
+}
+.wg-modes button[aria-current="page"] {
+  color: var(--text);
+  font-weight: 700;
+}
+.wg-modes button[aria-current="page"]::after {
+  content: "";
+  position: absolute;
+  inset: auto 12px 4px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+.wg-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  margin-left: auto;
+  margin-right: -10px;
+}
+.wg-tools .wg-btn {
+  padding: 0 10px;
+}
+
+.wg-desk {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
+}
+.wg-side {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
   background: var(--bg-soft);
   border-radius: var(--radius-md);
+  box-shadow: var(--shadow-sm);
+}
+.wg-side-tabs {
+  display: flex;
+  margin: 12px 12px 0;
+}
+.wg-side-tabs button {
+  flex: 1 1 auto;
+  padding: 0 8px;
+}
+/* chỉ còn một mục (đang thi) thì không có gì để chọn, khay chỉ gây rối */
+.wg-side-tabs:has(button:only-child) {
+  display: none;
+}
+.wg-badge {
+  min-width: 19px;
+  padding: 0 6px;
+  border-radius: 10px;
+  background: #a8452f;
+  color: #fff;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 19px;
+  text-align: center;
+}
+.wg-badge.soft {
+  background: var(--fill-hover);
+  color: var(--text);
+}
+.wg-side-body {
   padding: 16px;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+}
+.wg-main {
+  min-width: 0;
+}
+.wg-splitter {
+  display: none;
+}
+
+@media (min-width: 1080px) {
+  /* 626px = bề rộng nhỏ nhất để trang giấy vẫn đủ 20 ô một dòng */
+  .wg-desk {
+    grid-template-columns: clamp(300px, var(--side-w), calc(100% - 28px - 626px)) 28px minmax(0, 1fr);
+    gap: 0;
+    align-items: start;
+  }
+  .wg-side {
+    position: sticky;
+    top: 16px;
+    max-height: calc(100vh - 32px);
+  }
+  .wg-side-body {
+    overflow-y: auto;
+  }
+  .wg-splitter {
+    position: sticky;
+    top: 16px;
+    height: calc(100vh - 32px);
+    display: grid;
+    place-items: center;
+    cursor: col-resize;
+    touch-action: none;
+  }
+  .wg-splitter::before {
+    content: "";
+    width: 4px;
+    height: 44px;
+    border-radius: 2px;
+    background: var(--fill-hover);
+    transition: height 0.15s, background-color 0.15s;
+  }
+  .wg-splitter:hover::before,
+  .wg-splitter:active::before,
+  .wg-splitter:focus-visible::before {
+    height: 88px;
+    background: var(--grid);
+  }
+  .wg-app .wg-splitter:focus-visible {
+    outline: none;
+  }
+}
+
+/* ── thanh trạng thái dính trên trang giấy ───────────────────────────── */
+.wg-strip {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  background: var(--bg);
+  padding: 4px 0 12px;
+}
+.wg-strip-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 20px;
+}
+.wg-count {
+  flex: 1 1 320px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 8px;
+  font-variant-numeric: tabular-nums;
+}
+.wg-count strong {
+  font-size: 28px;
+  line-height: 1.2;
+}
+.wg-count-unit {
+  font-size: 14px;
+  color: var(--dim);
+}
+.wg-count-note {
+  margin-left: auto;
+  font-size: 13.5px;
+  color: var(--dim);
+}
+.wg-count.ok strong,
+.wg-count.ok .wg-count-note {
+  color: var(--good-text);
+}
+.wg-count.over strong,
+.wg-count.over .wg-count-note {
+  color: var(--warn-text);
+}
+/* một dòng 원고지 thu nhỏ, tô dần theo số 자 */
+.wg-meter {
+  flex: 0 0 100%;
+  display: flex;
+  gap: 2px;
+  height: 8px;
+  margin-top: 6px;
+}
+.wg-meter span {
+  flex: 1;
+  border-radius: 2px;
+  overflow: hidden;
+  background: var(--fill);
+}
+.wg-meter span.goal {
+  background: color-mix(in srgb, var(--grid) 34%, transparent);
+}
+.wg-meter i {
+  display: block;
+  height: 100%;
+  background: var(--grid);
+}
+.wg-count.over .wg-meter i {
+  background: var(--accent);
+}
+
+.wg-timer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.wg-timer-note {
+  font-size: 13px;
+  color: var(--dim);
+}
+.wg-clock {
+  font-size: 22px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.wg-clock.low {
+  color: var(--warn-text);
+}
+
+.wg-stages {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 12px;
+}
+.wg-stages ol {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  container-type: inline-size;
+}
+.wg-stages li {
+  flex: 1;
+  min-width: 0;
+}
+.wg-stage {
+  position: relative;
+  width: 100%;
+  min-height: 40px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 12px 0 10px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  background: var(--bg-soft);
+  box-shadow: var(--shadow-sm);
+  color: var(--text);
+  font-size: 13.5px;
+  font-weight: 500;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.12s;
+}
+.wg-stage .wg-icon {
+  width: 15px;
+  height: 15px;
+  color: var(--good-text);
+}
+.wg-stage:hover:not(:disabled):not(.running) {
+  background: color-mix(in srgb, var(--grid) 12%, var(--bg-soft));
+}
+.wg-stage:disabled {
+  color: var(--dim);
+  cursor: default;
+}
+.wg-stage.running {
+  background: var(--primary);
+  color: #fff;
+}
+.wg-stage.running .wg-icon {
+  color: #fff;
+}
+.wg-stage-time {
+  margin-left: auto;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+.wg-stage:not(.running) .wg-stage-time {
+  color: var(--dim);
+}
+/* vạch chạy dưới đáy: phần giờ đã dùng của bước */
+.wg-stage-bar {
+  position: absolute;
+  inset: auto 0 0;
+  height: 3px;
+  background: var(--grid);
+  transform-origin: left;
+}
+.wg-stage.running .wg-stage-bar {
+  background: #cfe6d8;
+}
+@container (max-width: 620px) {
+  .wg-stage {
+    gap: 4px;
+    padding: 0 9px;
+    font-size: 12.5px;
+  }
+  .wg-stage .wg-icon {
+    display: none;
+  }
+}
+
+/* ── trang giấy ──────────────────────────────────────────────────────── */
+.wg-paper {
+  position: relative;
+  background: var(--paper);
+  padding: 16px 8px 16px 16px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  box-shadow: var(--shadow-sm);
+  user-select: none;
+  -webkit-user-select: none;
+}
+.wg-paper:focus-within {
+  border-color: var(--grid);
+}
+.wg-paper-input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+  padding: 0;
+  border: 0;
+  resize: none;
+  overflow: hidden;
+  font-size: 16px;
+  /* chừa chỗ cho thanh trạng thái dính phía trên khi tự cuộn theo con trỏ */
+  scroll-margin: 150px 0 90px;
+}
+.wg-paper-lock {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding: 90px 20px 20px;
+  background: color-mix(in srgb, var(--paper) 55%, transparent);
+}
+.wg-paper-lock-card {
+  max-width: 340px;
+  padding: 18px 22px;
+  text-align: center;
+  background: var(--bg-soft);
+  color: var(--text);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-md);
+}
+.wg-paper-lock-card p {
+  margin: 0 0 12px;
+  font-size: 15px;
+  line-height: 1.6;
+}
+.wg-raw {
+  margin-top: 12px;
+  min-height: 120px;
+  font-size: 16px;
+  line-height: 1.7;
+}
+.wg-paper-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin-top: 12px;
+}
+.wg-paper-foot p {
+  margin: 0;
+  font-size: 13px;
+  color: var(--dim);
+}
+.bad,
+.wg-paper-foot p.bad {
+  color: var(--warn-text);
+}
+.ok {
+  color: var(--good-text);
+}
+
+/* ── đề bài ──────────────────────────────────────────────────────────── */
+.wg-spec {
+  margin: 0;
+  font-size: 13px;
+  color: var(--dim);
+}
+.wg-prompt-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2px 12px;
+  margin: -4px 0 10px;
+}
+.wg-prompt-head div {
+  display: flex;
+  margin: 0 -10px;
+}
+.wg-prompt h2 {
+  margin: 0 0 8px;
+  font-size: 17px;
+}
+.wg-prompt pre {
+  margin: 0;
+  white-space: pre-wrap;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  font: inherit;
+  font-size: 15px;
+  line-height: 1.75;
+}
+.wg-prompt img {
+  display: block;
+  max-width: 100%;
+  margin-top: 10px;
+}
+/* trên màn hình ảnh luôn trải hết bề rộng cột đề; bấm để xem lớn */
+.wg-prompt-image {
+  display: block;
+  width: 100%;
+  margin-top: 10px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  overflow: hidden;
+  background: #fff;
+  box-shadow: 0 0 0 1px var(--line);
+  cursor: zoom-in;
+}
+.wg-prompt-image img {
+  width: 100%;
+  margin: 0;
+}
+.wg-prompt p {
+  margin: 12px 0 0;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+  font-size: 13.5px;
+  line-height: 1.6;
+  color: var(--dim);
+}
+
+.wg-picker-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+.wg-picker-search {
+  display: flex;
+  gap: 8px;
+}
+.wg-picker-list {
+  margin: 12px -6px 0;
+  padding: 0;
+  list-style: none;
+}
+.wg-picker-list button {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0 10px;
+  padding: 9px 10px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text);
+  font-size: 14.5px;
+  text-align: left;
+  cursor: pointer;
+}
+.wg-picker-list button:hover,
+.wg-picker-list button.current {
+  background: var(--fill);
+}
+.wg-picker-list small {
+  grid-column: 1 / -1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12.5px;
+  color: var(--dim);
+}
+.wg-picker-list em {
+  font-size: 12.5px;
+  font-style: normal;
+  color: var(--good-text);
+}
+@media (max-width: 1079px) {
+  .wg-picker-list {
+    max-height: 300px;
+    overflow-y: auto;
+  }
+}
+
+.wg-custom {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.wg-drop {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  border: 1.5px dashed var(--line);
+  border-radius: 12px;
+  background: transparent;
+  color: var(--text);
+  padding: 18px 12px;
+  font-weight: 500;
+  font-size: 14px;
+  cursor: pointer;
+}
+.wg-drop .wg-icon {
+  width: 24px;
+  height: 24px;
+  color: var(--good-text);
+}
+.wg-drop small {
+  font-weight: 400;
+  color: var(--dim);
+}
+.wg-drop:hover,
+.wg-drop.over {
+  border-color: var(--grid);
+  background: var(--fill);
+}
+.wg-thumbs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.wg-thumbs div {
+  position: relative;
+}
+.wg-thumbs img {
+  display: block;
+  max-width: 130px;
+  max-height: 130px;
+  border-radius: 4px;
+}
+.wg-thumbs button {
+  position: absolute;
+  top: -8px;
+  right: -8px;
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border-radius: 50%;
+  border: 0;
+  background: var(--text);
+  color: var(--bg);
+  cursor: pointer;
+}
+
+.wg-thumbs .wg-icon {
+  width: 14px;
+  height: 14px;
+}
+
+.wg-draft {
+  min-height: 260px;
+}
+.wg-phrases + .wg-phrases {
+  margin-top: 18px;
+}
+.wg-phrases h3 {
+  margin: 0 0 2px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--dim);
+}
+.wg-phrases ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.wg-phrases li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 14.5px;
+}
+.wg-phrases small {
+  display: block;
+  font-size: 12.5px;
+  color: var(--dim);
+}
+
+/* ── rà soát ─────────────────────────────────────────────────────────── */
+.wg-result {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin: 0 0 16px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--line);
+}
+.wg-result dt {
+  font-size: 13px;
+  color: var(--dim);
+}
+.wg-result dd {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+}
+.wg-result small {
+  font-size: 13px;
+  font-weight: 400;
+}
+.wg-review-clean {
+  margin: 0;
+  color: var(--good-text);
+}
+.wg-issues {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.wg-issues li {
+  padding: 0 0 14px;
+}
+.wg-issues li + li {
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+.wg-issues h3,
+.wg-autofix h3 {
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 600;
+}
+.wg-issues .fix h3 {
+  color: var(--warn-text);
+}
+.wg-issues h3 small {
+  margin-left: 8px;
+  font-size: 12.5px;
+  font-weight: 400;
+  color: var(--dim);
+}
+.wg-issues p {
+  margin: 2px 0 0;
+  font-size: 13.5px;
+  line-height: 1.6;
+}
+.wg-spots {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+.wg-spots button {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  border: 0;
+  border-radius: 7px;
+  background: var(--fill);
+  color: var(--text);
+  padding: 5px 10px;
+  font-size: 13.5px;
+  cursor: pointer;
+}
+.wg-spots button:hover {
+  background: var(--fill-hover);
+}
+.wg-autofix {
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+.wg-autofix ul {
+  margin: 4px 0 0;
+  padding-left: 18px;
+  font-size: 13.5px;
+  line-height: 1.7;
+  color: var(--dim);
+}
+
+/* ── bảng thả xuống trên header ──────────────────────────────────────── */
+.wg-popover {
+  position: relative;
+}
+.wg-popover-panel {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  min-width: 200px;
+  padding: 6px;
+  background: var(--bg-soft);
+  border-radius: 14px;
+  box-shadow: var(--shadow-md), 0 0 0 1px var(--line);
+}
+.wg-popover-panel:has(.wg-field) {
+  width: 290px;
+  gap: 14px;
+  padding: 16px;
+}
+.wg-menu-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 38px;
+  white-space: nowrap;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--text);
+  padding: 8px 10px;
+  font-size: 14px;
+  text-align: left;
+  cursor: pointer;
+}
+.wg-menu-item:hover:not(:disabled) {
+  background: var(--fill);
+}
+.wg-menu-item .wg-icon {
+  color: var(--dim);
+}
+.wg-menu-item.separated {
+  position: relative;
+  margin-top: 9px;
+}
+.wg-menu-item.separated::before {
+  content: "";
+  position: absolute;
+  inset: -5px 10px auto;
+  height: 1px;
+  background: var(--line);
+}
+.wg-menu-item:disabled {
+  color: var(--dim);
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+.wg-field {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 5px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  font-size: 13px;
+}
+.wg-field legend {
+  padding: 0;
+  margin-bottom: 5px;
+}
+.wg-field small {
+  color: var(--dim);
+  line-height: 1.5;
+}
+.wg-field .wg-segment {
+  align-self: flex-start;
+}
+.wg-swatches {
+  display: flex;
+  gap: 10px;
+}
+.wg-swatches button {
+  width: 28px;
+  height: 28px;
+  border: 2px solid var(--bg-soft);
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px var(--line);
+  cursor: pointer;
+}
+.wg-swatches button[aria-pressed="true"] {
+  box-shadow: 0 0 0 2px var(--text);
+}
+.wg-check input {
+  width: 17px;
+  height: 17px;
+  margin: 1px 0 0;
+  flex: none;
+  accent-color: var(--primary);
+}
+.wg-check {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+/* ── bài đã viết ─────────────────────────────────────────────────────── */
+.wg-essays {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.wg-essays li + li {
+  border-top: 1px solid var(--line);
+}
+.wg-essay-row {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 2px 14px;
+  padding: 12px 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: 15px;
+  text-align: left;
+  cursor: pointer;
+}
+.wg-essay-row:hover .wg-essay-title {
+  text-decoration: underline;
+}
+.wg-essay-count,
+.wg-essay-row time {
+  text-align: right;
+}
+.wg-essay-meta {
+  font-size: 13px;
+  color: var(--dim);
+}
+.wg-essay-body pre {
+  margin: 0 0 12px;
+  padding: 12px 14px;
+  background: var(--bg);
+  border-radius: 6px;
+  white-space: pre-wrap;
+  font: inherit;
+  font-size: 15px;
+  line-height: 1.8;
+}
+.wg-essay-body {
+  padding-bottom: 16px;
+}
+
+.wg-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 22px;
+  transform: translateX(-50%);
+  z-index: 120;
+  max-width: calc(100vw - 32px);
+  pointer-events: none;
+}
+.wg-toast span {
+  display: block;
+  padding: 10px 18px;
+  border-radius: var(--radius-sm);
+  background: var(--text);
+  color: var(--bg);
+  font-size: 14px;
+}
+
+@media (max-width: 640px) {
+  .wg-app {
+    padding: 0 12px 40px;
+  }
+  .wg-tools {
+    margin-left: 0;
+    order: 2;
+  }
+  .wg-header {
+    padding-top: 10px;
+  }
+  .wg-tools .wg-btn {
+    padding: 0 8px;
+    gap: 5px;
+    font-size: 13px;
+  }
+  .wg-tools .wg-icon {
+    display: none;
+  }
+  .wg-modes {
+    order: 3;
+    width: 100%;
+  }
+  .wg-modes button {
+    padding: 0 10px;
+  }
+  .wg-header > .wg-segment {
+    order: 4;
+    display: flex;
+    width: 100%;
+    margin: 6px 0;
+  }
+  .wg-header > .wg-segment button {
+    flex: 1;
+  }
+  /* bàn phím đã che nửa màn hình: chỉ số 자 và đồng hồ dính lại, các bước
+     luyện cuộn đi cùng trang */
+  .wg-strip {
+    display: contents;
+  }
+  .wg-strip-row {
+    position: sticky;
+    top: 0;
+    z-index: 5;
+    background: var(--bg);
+    padding: 4px 0 8px;
+  }
+  .wg-stages {
+    margin: 0 0 10px;
+  }
+  .wg-paper-input {
+    scroll-margin-top: 100px;
+  }
+  .wg-stages {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+  .wg-stages ol {
+    flex: 0 0 100%;
+  }
+  .wg-stage {
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+    gap: 0;
+    min-height: 48px;
+    padding: 0 9px;
+    font-size: 12.5px;
+  }
+  .wg-stage-time {
+    margin-left: 0;
+  }
+  .wg-popover-panel:has(.wg-field) {
+    position: fixed;
+    inset: auto 12px 12px;
+    width: auto;
+    max-height: 80vh;
+    overflow-y: auto;
+  }
+  .wg-paper {
+    padding: 10px 2px 10px 10px;
+  }
+}
+
+/* ── xem ảnh đề hết màn hình ─────────────────────────────────────────── */
+.wg-viewer {
+  position: fixed;
+  inset: 0;
+  z-index: 110;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  color: var(--text);
+}
+.wg-viewer-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 16px;
+}
+.wg-viewer-pages,
+.wg-viewer-zoom {
+  display: flex;
+  align-items: center;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.wg-viewer-zoom {
+  margin-left: auto;
+}
+.wg-viewer-zoom .wg-btn:not(.icon) {
+  min-width: 62px;
+  padding: 0 6px;
+}
+.wg-viewer .prev .wg-icon {
+  transform: rotate(90deg);
+}
+.wg-viewer .next .wg-icon {
+  transform: rotate(-90deg);
+}
+.wg-viewer-stage {
+  flex: 1;
+  min-height: 0;
+  margin: 0 16px 16px;
+  display: flex;
+  overflow: hidden;
+  cursor: zoom-in;
+}
+.wg-viewer-stage.zoomed {
+  overflow: auto;
+  cursor: grab;
+}
+.wg-viewer-stage.zoomed:active {
+  cursor: grabbing;
+}
+/* margin auto thay vì justify/align center: phóng to vẫn cuộn được tới mép trái/trên */
+.wg-viewer-stage img {
+  display: block;
+  flex: none;
+  margin: auto;
+  background: #fff;
+  user-select: none;
 }
 
 /* ── modal: bottom-sheet trên mobile, dialog căn giữa trên desktop ─────── */
@@ -183,11 +1352,11 @@ textarea::placeholder {
 }
 .wg-modal-dialog {
   background: var(--bg-soft);
-  border: 1px solid var(--line);
   color: var(--text);
   width: 100%;
   max-height: 88vh;
-  border-radius: 10px 10px 0 0;
+  border-radius: 18px 18px 0 0;
+  box-shadow: var(--shadow-md);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -199,8 +1368,188 @@ textarea::placeholder {
   .wg-modal-dialog {
     width: min(640px, calc(100% - 32px));
     max-height: min(80vh, 720px);
-    border-radius: 8px;
+    border-radius: 18px;
   }
+}
+
+.wg-modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 12px 12px 18px;
+  border-bottom: 1px solid var(--line);
+}
+.wg-modal-head h2 {
+  margin: 0;
+  font-size: 18px;
+}
+.wg-modal-head small {
+  margin-left: 6px;
+  font-size: 13.5px;
+  font-weight: 400;
+  color: var(--dim);
+}
+.wg-modal-body {
+  overflow-y: auto;
+  padding: 6px 18px 18px;
+}
+
+/* ── bảng quy tắc 원고지 ─────────────────────────────────────────────── */
+@media (min-width: 640px) {
+  .wg-modal-dialog.wide {
+    width: min(940px, calc(100% - 32px));
+    height: min(86vh, 860px);
+    max-height: none;
+  }
+}
+.wg-rules-tabs {
+  flex: none;
+  padding: 12px 18px;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--line);
+}
+.wg-rule {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px 28px;
+  padding: 20px 0;
+}
+.wg-rule + .wg-rule {
+  border-top: 1px solid var(--line);
+}
+.wg-rule h3 {
+  margin: 0;
+  font-size: 15.5px;
+  line-height: 1.45;
+}
+.wg-rule p {
+  margin: 6px 0 0;
+  font-size: 14px;
+  line-height: 1.6;
+}
+.wg-rule p.ko {
+  margin-top: 2px;
+  color: var(--good-text);
+}
+.wg-rule p.note {
+  font-size: 13px;
+  color: var(--dim);
+}
+.wg-rule-examples {
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 14px 12px;
+}
+@media (min-width: 760px) {
+  .wg-rule {
+    grid-template-columns: 300px minmax(0, 1fr);
+    align-items: start;
+  }
+  .wg-rule.proof {
+    grid-template-columns: 200px minmax(0, 1fr) minmax(0, 1fr);
+    align-items: center;
+    padding: 12px 0;
+  }
+}
+/* cỡ ô = 1em của .wg-ex-grid; ô co lại khi khung hẹp, chừa 24px bên phải cho
+   phần chữ viết ra lề */
+.wg-ex {
+  container-type: inline-size;
+  flex: none;
+  width: calc(var(--cols) * 32px + 24px);
+  max-width: 100%;
+  margin: 0;
+}
+.wg-ex-grid {
+  width: fit-content;
+  font-family: "Gowun Batang", "Nanum Myeongjo", serif;
+  font-size: min(32px, calc((100cqw - 24px) / var(--cols)));
+  line-height: 1;
+  color: var(--ink);
+}
+.wg-ex-grid div {
+  display: flex;
+}
+.wg-ex-grid div + div {
+  margin-top: -1px;
+}
+.wg-ex-grid div > span {
+  position: relative;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 1em;
+  height: 1em;
+  background: var(--paper);
+  border: 1px solid var(--grid-soft);
+}
+.wg-ex-grid div > span + span {
+  border-left: 0;
+}
+.wg-ex-grid span.mark {
+  background: color-mix(in srgb, var(--grid) 24%, var(--paper));
+}
+.wg-ex.wrong span.mark {
+  background: color-mix(in srgb, #c0432a 26%, var(--paper));
+}
+.wg-ex-grid i {
+  position: absolute;
+  left: calc(100% + 3px);
+  bottom: 0.2em;
+  font-size: 0.5em;
+  font-style: normal;
+  white-space: nowrap;
+  color: var(--text);
+}
+.wg-ex figcaption {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 5px;
+  font-size: 13px;
+  color: var(--dim);
+}
+.wg-ex figcaption .wg-icon {
+  width: 15px;
+  height: 15px;
+}
+.wg-ex figcaption:has(.wg-icon) {
+  font-weight: 600;
+  color: var(--good-text);
+}
+.wg-ex.wrong figcaption {
+  color: var(--warn-text);
+}
+.wg-proof-svg {
+  display: block;
+  width: 100%;
+  overflow: visible;
+  font-family: "Gowun Batang", "Nanum Myeongjo", serif;
+  font-size: 13px;
+  text-anchor: middle;
+}
+.wg-proof-svg rect {
+  fill: var(--paper);
+  stroke: var(--grid-soft);
+}
+.wg-proof-svg text {
+  fill: var(--ink);
+}
+.wg-proof-svg path {
+  fill: none;
+  stroke: var(--proof);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.wg-proof-svg text.ink {
+  fill: var(--proof);
+  font-size: 11.5px;
+  font-weight: 700;
 }
 
 .wg-caret {
@@ -230,7 +1579,8 @@ textarea::placeholder {
    theo trang giấy nhưng không co bề cao tương ứng, khiến ô bị kéo dài. Lưới
    in vì vậy render ở PRINT_COLS cố định (khớp REFERENCE_COLS) với ô nhỏ vừa
    đủ để KHÔNG BAO GIỜ cần trình duyệt co giãn gì thêm. */
-.print-only {
+.print-only,
+.wg-print {
   display: none;
 }
 
@@ -244,6 +1594,15 @@ textarea::placeholder {
   .print-only {
     display: flex;
     justify-content: center;
+  }
+  .wg-print {
+    display: block;
+  }
+  .wg-print .wg-prompt {
+    margin-bottom: 6mm;
+  }
+  #root {
+    min-height: 0;
   }
   body {
     background: #fff;

@@ -1,58 +1,48 @@
-function fmt(s: number) {
-  const m = Math.floor(Math.max(s, 0) / 60);
-  const r = Math.max(s, 0) % 60;
-  return `${String(m).padStart(2, "0")}:${String(r).padStart(2, "0")}`;
-}
+import type { TestState } from "../lib/storage";
+import { fmtClock } from "../lib/time";
+import { useSecsLeft } from "../lib/useSecsLeft";
 
 export interface TestTimerPanelProps {
-  secs: number;
+  test: TestState;
   totalSecs: number;
-  started: boolean;
-  finished: boolean;
+  canStart: boolean;
   onStart: () => void;
   onSubmit: () => void;
+  onTimeUp: () => void;
   onRetry: () => void;
 }
 
 /**
- * Đồng hồ ⏱ Chế độ thi — mô phỏng điều kiện thi thật: một mốc thời gian duy
- * nhất, chạy liên tục KHÔNG tạm dừng được sau khi bắt đầu (khác hẳn đồng hồ
- * nhiều chặng của 🎯 Chế độ luyện). Bài viết bị khoá cho tới khi bấm "Bắt đầu
- * làm bài", và khoá lại sau khi nộp bài/hết giờ — xem TestResultCard cho màn
- * hình kết quả hiện ra sau đó.
+ * Đồng hồ Thi thử: một mốc giờ duy nhất, KHÔNG tạm dừng được sau khi bắt đầu.
+ * Giờ tính theo mốc kết thúc đã lưu nên chuyển tab hay tải lại trang vẫn chạy
+ * tiếp đúng như phòng thi.
  */
-export default function TestTimerPanel({ secs, totalSecs, started, finished, onStart, onSubmit, onRetry }: TestTimerPanelProps) {
+export default function TestTimerPanel({ test, totalSecs, canStart, onStart, onSubmit, onTimeUp, onRetry }: TestTimerPanelProps) {
+  const ticking = useSecsLeft(test.status === "running" ? test.endsAt : null, onTimeUp);
+  const secs = test.status === "done" ? test.left : Math.min(ticking ?? totalSecs, totalSecs);
+  const warning = test.status !== "running" ? "" : secs <= 60 ? "Còn dưới 1 phút" : secs <= 300 ? "Còn dưới 5 phút" : "";
+
   return (
-    <section className="wg-panel">
-      <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between" }}>
-        <span style={{ fontSize: 14, color: "var(--dim)" }}>{finished ? "Đã nộp bài" : "Thời gian làm bài"}</span>
-        <span style={{ fontSize: 28, fontWeight: 600, fontVariantNumeric: "tabular-nums", color: secs === 0 ? "var(--accent)" : "var(--text)" }}>
-          {fmt(secs)}
-        </span>
-      </div>
-
-      {!started && !finished && (
-        <>
-          <p style={{ margin: "10px 0 0", fontSize: 13, color: "var(--dim)", lineHeight: 1.6 }}>
-            Đồng hồ chạy liên tục {fmt(totalSecs)}, không tạm dừng được — mô phỏng điều kiện thi thật.
-          </p>
-          <button className="wg-btn on" style={{ width: "100%", marginTop: 10 }} onClick={onStart}>
-            Bắt đầu làm bài
-          </button>
-        </>
+    <div className="wg-timer">
+      <span className="wg-timer-note" role="status">
+        {test.status === "done" ? "Đã nộp bài" : warning}
+      </span>
+      <span className={`wg-clock ${warning ? "low" : ""}`}>{fmtClock(secs)}</span>
+      {test.status === "idle" && (
+        <button className="wg-btn on" onClick={onStart} disabled={!canStart}>
+          Bắt đầu làm bài
+        </button>
       )}
-
-      {started && !finished && (
-        <button className="wg-btn danger" style={{ width: "100%", marginTop: 12 }} onClick={onSubmit}>
+      {test.status === "running" && (
+        <button className="wg-btn on" onClick={onSubmit}>
           Nộp bài
         </button>
       )}
-
-      {finished && (
-        <button className="wg-btn" style={{ width: "100%", marginTop: 12 }} onClick={onRetry}>
+      {test.status === "done" && (
+        <button className="wg-btn" onClick={onRetry}>
           Làm lại
         </button>
       )}
-    </section>
+    </div>
   );
 }

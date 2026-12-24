@@ -12,14 +12,16 @@
        Chữ Latin HOA: 1 ký tự / ô.
        Đơn vị đo (kg, mℓ, MHz, Hz, km/h…) viết gộp trong 1 ô.
        Phân số (½, hoặc gõ 1/2) viết trong 1 ô.
+       Cụm số / từ Latin không đủ ô ở cuối dòng: chỉ dư 1 ô thì phần dư viết
+       ra lề; dư nhiều hơn thì chuyển cả cụm xuống đầu dòng sau.
     3. Dấu cách = 1 ô; nếu rơi đúng ô đầu dòng thì BỎ, viết tiếp không lùi dòng.
     4. Dòng đầu bài & mỗi đoạn mới (sau \n): chừa trống ô đầu tiên (들여쓰기).
     5. . , : ; → 1 ô, KHÔNG chừa ô trống phía sau.
        ! ? → 1 ô, BẮT BUỘC chừa đúng 1 ô trống phía sau (tự chèn nếu thiếu).
        Dấu câu không được đứng ở ô đầu dòng mới → viết tràn ra lề, cạnh ký tự
        cuối dòng trên.
-    6. 말줄임표 ……(hoặc ... 3 dấu trở lên) chiếm 2 ô; dấu `.` theo sau (nếu có)
-       viết riêng ở ô kế tiếp: …|…|.
+    6. 말줄임표 ……(hoặc gõ ... / ......) chiếm 2 ô; dấu `.` theo sau (nếu có)
+       viết riêng ở ô kế tiếp: …|…|. ; chỉ còn 1 ô cuối dòng thì 1 ô là đủ.
        줄표 —— (hoặc — / -- ) chiếm 2 ô.
     7. Ngoặc kép/ngoặc đơn: mỗi dấu 1 ô, viết lệch về góc ô; ngoặc đóng sau
        `.`/`,` vẫn chiếm ô riêng: 라|.|”. Ngoặc mở không được đứng ô cuối
@@ -41,7 +43,7 @@ export interface WongojiCell {
   narrow?: boolean;
   /** negative letter-spacing, used when two glyphs share one cell (".", ellipsis+period) */
   tight?: boolean;
-  /** punctuation overflowed onto the previous line's last cell, rendered in the margin */
+  /** punctuation, or the tail of a number / Latin word, overflowed past the line's last cell, rendered in the margin */
   side?: string;
   /** index into the source string this cell's content started at */
   start: number;
@@ -108,7 +110,27 @@ type Atom =
   | { k: "mark"; t: string; start: number; end: number }
   | { k: "open"; t: string; start: number; end: number }
   | { k: "close"; t: string; start: number; end: number }
-  | { k: "cell"; t: string; start: number; end: number; narrow?: boolean; latin?: boolean };
+  | {
+      k: "cell";
+      t: string;
+      start: number;
+      end: number;
+      narrow?: boolean;
+      latin?: boolean;
+      /** chỉ ở ô ĐẦU của một cụm số / từ Latin nhiều ô: cả cụm chiếm mấy ô */
+      runCells?: number;
+      /** ô CUỐI của một cụm nhiều ô */
+      runEnd?: boolean;
+    };
+
+/** đánh dấu đầu và cuối cụm số / từ Latin vừa đẩy vào `atoms` từ vị trí `from` */
+function markRun(atoms: Atom[], from: number) {
+  const first = atoms[from];
+  const last = atoms[atoms.length - 1];
+  if (atoms.length - from < 2 || first.k !== "cell" || last.k !== "cell") return;
+  first.runCells = atoms.length - from;
+  last.runEnd = true;
+}
 
 function tokenize(src: string): Atom[] {
   const atoms: Atom[] = [];
@@ -137,8 +159,9 @@ function tokenize(src: string): Atom[] {
       continue;
     }
 
-    // 말줄임표: …… / … hoặc ... (3 dấu chấm trở lên, dấu thứ 4+ là mắt chấm câu → ô riêng)
-    const ell = /^(?:…+|\.{3})/.exec(src.slice(i));
+    // 말줄임표: …… / … / ...... / ... — gõ 3 hay 6 chấm đều là một dấu, chấm thừa ra
+    // (thứ 4 hoặc thứ 7) là dấu chấm câu → ô riêng
+    const ell = /^(?:…+|\.{6}|\.{3})/.exec(src.slice(i));
     if (ell) {
       atoms.push({ k: "ell", start, end: i + ell[0].length });
       i += ell[0].length;
@@ -180,10 +203,12 @@ function tokenize(src: string): Atom[] {
 
     if (/[0-9]/.test(c)) {
       const run = NUMBER_RE.exec(src.slice(i))![0];
+      const from = atoms.length;
       for (let p = 0; p < run.length; p += 2) {
         const t = run.slice(p, p + 2);
         atoms.push({ k: "cell", t, start: i + p, end: i + p + t.length, narrow: true });
       }
+      markRun(atoms, from);
       i += run.length;
       continue;
     }
@@ -197,6 +222,7 @@ function tokenize(src: string): Atom[] {
 
     if (/[A-Za-z]/.test(c)) {
       const run = /^[A-Za-z]+/.exec(src.slice(i))![0];
+      const from = atoms.length;
       let p = 0;
       while (p < run.length) {
         if (/[A-Z]/.test(run[p])) {
@@ -208,6 +234,7 @@ function tokenize(src: string): Atom[] {
           p += two.length;
         }
       }
+      markRun(atoms, from);
       i += run.length;
       continue;
     }
@@ -304,9 +331,14 @@ export function layoutWongoji(src: string, cols: number): WongojiLayout {
       case "ell": {
         put(pos, { t: "…", kind: "punc", start: a.start });
         pos++;
+        counted++;
+        if (col === cols - 1) {
+          note("Dấu …… ở ô cuối dòng → viết ba chấm trong một ô");
+          break;
+        }
         put(pos, { t: "…", kind: "punc", start: a.start });
         pos++;
-        counted += 2;
+        counted++;
         break;
       }
 
@@ -368,6 +400,17 @@ export function layoutWongoji(src: string, cols: number): WongojiLayout {
       }
 
       default: {
+        if (a.runEnd && col === 0 && lastPos !== null) {
+          attach(a.t);
+          note("Số hoặc chữ Latin dư một ô → viết phần dư ra lề");
+          break;
+        }
+        const left = cols - col;
+        if (a.runCells && col > 0 && a.runCells <= cols && a.runCells - left > 1) {
+          pos += left;
+          caretMap[caretMap.length - 1].pos = pos;
+          note("Số hoặc chữ Latin không đủ ô → chuyển cả cụm xuống dòng dưới");
+        }
         put(pos, { t: a.t, kind: a.latin ? "latin" : "char", narrow: a.narrow, start: a.start });
         pos++;
         counted++;
@@ -405,13 +448,4 @@ export function countWongoji(src: string): number {
 export function glyphScale(cell: WongojiCell | undefined): number {
   if (!cell?.narrow) return 0.66;
   return cell.t.length >= 3 ? 0.3 : 0.42;
-}
-
-/** Tìm vị trí nguồn gần nhất khi bấm vào một ô trống trong lưới. */
-export function nearestSrc(L: WongojiLayout, pos: number, fallback: number): number {
-  let best: { p: number; c: WongojiCell } | null = null;
-  for (const [p, c] of L.cells) {
-    if (p <= pos && (best === null || p > best.p)) best = { p, c };
-  }
-  return best ? best.c.start + String(best.c.t).length : fallback;
 }

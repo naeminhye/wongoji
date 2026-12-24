@@ -17,35 +17,39 @@ npx vitest run    # run the full unit test suite
 ```
 src/
   lib/
-    wongojiLayout.ts       # PURE LOGIC layout engine, no DOM dependency
-    wongojiLayout.test.ts
-    responsiveCols.ts      # picks column count/cell size based on available width
-    responsiveCols.test.ts
-    gutterMarks.ts          # gutter tick numbers — always multiples of 50, regardless of cols
-    gutterMarks.test.ts
+    wongojiLayout.ts    # PURE LOGIC layout engine, no DOM dependency
+    caretNav.ts         # source index <-> grid cell, arrow keys / selection on the grid
+    ruleStrip.ts        # rule example -> cells, via layoutWongoji
+    essayCheck.ts       # rule-based self-check shown in the "Rà soát" tab
+    storage.ts          # autosave + saved essays (localStorage), validated on load
+    responsiveCols.ts   # picks column count/cell size based on available width
+    pageRows.ts         # number of rows to render, shared by screen and print
+    gutterMarks.ts      # gutter tick numbers — always multiples of 50
+    time.ts             # clock formatting, time left until a deadline
+    useSecsLeft.ts      # countdown hook built on time.ts
+    *.test.ts           # one test file per pure module
   data/
-    prompts.ts              # sample prompts for 53/54 + mode config (min/max자, min/maxCells, timer)
-    rules.ts                 # 원고지 rules table shown in the modal
-    draftTemplates.ts       # placeholder hints for the brainstorming area
-    fonts.ts                 # font list for the paper (Gowun Batang default + other choices)
-    trainingStages.ts       # 4 stages + time presets for 🎯 Training mode
-    trainingStages.test.ts
+    prompts.ts          # sample prompts for 53/54 + mode config
+    phraseBank.ts       # phrases per question type
+    rules.ts            # 원고지 rules, examples and proofreading marks for the modal
+    draftTemplates.ts, fonts.ts, cellStyle.ts, inkColors.ts, trainingStages.ts
   components/
-    WongojiPaper.tsx        # responsive INTERACTIVE grid on screen (no-print)
-    PrintPaper.tsx           # PRINT grid — fixed cell size in mm, separate from the screen grid
-    CellGlyph.tsx             # renders a single cell, shared by both grids above
-    ActivePromptCard.tsx    # the active prompt — shown while writing AND while printing
-    StatusPanel.tsx         # the single, stable 자 (character) counter
-    TimerPanel.tsx           # simple countdown — used for Free writing
-    PracticeModeToggle.tsx  # switches between 🎯 Training mode / ⏱ Test mode (questions 53/54)
-    TrainingTimeline.tsx    # multi-stage timeline for 🎯 Training mode
-    TestTimerPanel.tsx       # single, non-pausable countdown for ⏱ Test mode
-    TestResultCard.tsx       # results screen shown after submitting in Test mode
-    FixList.tsx              # list of auto-corrections applied
-    RulesModal.tsx
-    ConfirmDialog.tsx        # shared confirmation modal (replaces window.confirm)
-    PromptPanel.tsx          # paste a prompt / upload images / pick from the sample library
-    DraftPad.tsx
+    WongojiPaper.tsx        # responsive INTERACTIVE grid on screen
+    PrintPaper.tsx          # PRINT grid — fixed cell size in mm
+    CellGlyph.tsx           # renders a single cell, shared by both grids
+    CountMeter.tsx          # the single, stable 자 counter
+    PromptPanel.tsx         # pick a sample prompt / enter your own (text + images)
+    ActivePromptCard.tsx    # the active prompt — beside the paper AND in print
+    ImageViewer.tsx         # full-screen prompt image: zoom, drag, multiple images
+    SideSplitter.tsx        # drag handle between the prompt column and the paper
+    DraftPad.tsx, PhraseBankPanel.tsx, ReviewPanel.tsx   # the other side tabs
+    PracticeModeToggle.tsx  # Luyện tập / Thi thử
+    TrainingTimeline.tsx, TestTimerPanel.tsx, TimerPanel.tsx, TestResultCard.tsx
+    EssaysModal.tsx         # saved essays: read, reopen, delete
+    LookSettings.tsx        # font, cell style, colors, theme, raw input
+    Icon.tsx                # inline SVG icon set for buttons
+    RuleStrip.tsx, ProofMark.tsx   # drawings inside the rules modal
+    Popover.tsx, RulesModal.tsx, ConfirmDialog.tsx
   App.tsx
 ```
 
@@ -77,7 +81,7 @@ its left, so the two columns stay the same height row by row — otherwise tiny
 mismatches (from borders accumulating at a different pace) drift further and
 further apart toward the bottom of the page. This gutter number is **purely a
 visual, per-row reference** and not an authoritative figure — the stable total
-자 counter in StatusPanel is the number that should be compared against the
+자 counter in CountMeter is the number that should be compared against the
 200~300 / 600~700자 target.
 
 **2. The print grid is fully separate from the screen grid (`PrintPaper.tsx`).**
@@ -93,9 +97,9 @@ grid's total width is fixed at 160mm (verified to fit snugly within the
 ~186mm printable area of A4), split evenly into 25 columns of 6.4mm × 6.4mm
 each, with no further scaling needed from the browser, so cells stay square
 and the same size on every print. `WongojiPaper` (the screen grid) therefore
-always carries the `no-print` class; `App.tsx` renders a separate
-`<PrintPaper text={...} />` (hidden on screen via the `.print-only` class,
-shown only under `@media print`) and passes `text=""` for the "Print blank
+always carries the `no-print` class; `App.tsx` renders the prompt and a separate
+`<PrintPaper text={...} />` inside `.wg-print` (hidden on screen, shown only
+under `@media print`) and passes `text=""` for the "Print blank
 paper" button. `.print-only` also needs `display:flex; justify-content:center`
 when printing — the print grid is narrower than the printable page, so with
 plain `display:block` it would hug the left margin instead of being centered.
@@ -115,29 +119,13 @@ needed. For a quick Vietnamese translation, the user types it into the note
 field themselves (not machine translation).
 
 `WongojiPrompt.imageDataUrls` is an **array**, not a single image.
-`PromptPanel.tsx` has 2 tabs: **"Paste prompt"** (the default on entry) and
-**"Sample library"**.
-
-The "Paste prompt" tab combines a single place for both pasting text AND
-uploading images — no longer split into separate "Paste text"/"Image" tabs
-like before, since a real prompt can have both a text lead-in and an attached
-illustrative image (a photographed data table, etc.) at the same time. Images
-are accepted via file picker (`multiple`), drag-and-drop of multiple files, or
-pasting (Ctrl/Cmd+V) multiple images from the clipboard, appended to the list
-(never overwritten), and each image can be removed individually. When
-displayed (`ActivePromptCard.tsx`) and when the locked state is saved, the
-order is always **text first, then images** — no more mutually-exclusive
-if/else between the two content types. After clicking "Use this prompt to
-write", the input form is hidden (locked, local state in the component,
-unrelated to the active prompt in App.tsx) and replaced with a read-only
-confirmation block plus a "Reset" button — only clicking it clears the form to
-compose a different prompt. `PromptPanel` is keyed with `key={mode}` in
-`App.tsx` so the locked/input state doesn't get mixed up when switching
-between questions 53 ⇄ 54.
-
-The "Sample library" tab picks an existing prompt via a **dropdown** (instead
-of clicking ←/→ arrows through each prompt like before) — necessary now that
-the library holds dozens of sample prompts.
+`PromptPanel.tsx` has 2 sources: **"Đề mẫu"** (the default; one click on a prompt
+starts it, with diacritic-insensitive search and a random pick that prefers
+prompts not written yet) and **"Đề của bạn"**, a single form that takes text AND
+images together (file picker, drag-and-drop, or paste). Text is always shown
+first, then images. Once a prompt is active the picker is replaced by the prompt
+itself. Editing your own prompt keeps its id, so the essay being written is not
+cleared.
 
 **4. Prompts no longer force a rigid draft structure.** `DraftPad` used to be
 split into several fixed fields per mode (수치/원인/결론 for question 53;
@@ -145,7 +133,7 @@ split into several fixed fields per mode (수치/원인/결론 for question 53;
 framework, it's now a SINGLE free-text field; the suggested framework only
 lives in the placeholder.
 
-**5. Light/dark theme.** The "🌙 Dark / ☀️ Light" header button toggles the
+**5. Light/dark theme.** The switch in the "Hiển thị" menu sets the
 `data-theme` attribute on `<html>`; the initial value prefers a saved choice
 (`localStorage`), falling back to the system's `prefers-color-scheme` if none
 is saved. The CSS variables for both themes live at the top of `index.css`.
@@ -155,10 +143,14 @@ the "원고지 Rules" modal automatically on first visit; now it only opens when
 the "원고지 Rules" button in the header is clicked — no more automatic
 behavior on page load.
 
-**7. Confirmation before losing data uses a custom modal, not
-`window.confirm`/`alert`.** The browser's native dialog blocks all JS and is
-hard to test; `ConfirmDialog.tsx` is a hand-rolled modal used for both cases:
-switching prompts mid-write, and clicking "Clear" while there's content.
+**7. Work is never lost silently.** The whole workspace (text, drafts, prompts,
+running test, display settings) is autosaved to `localStorage` and flushed when
+the page is hidden. Anything that needs a blank sheet (switching prompts, starting
+or retrying a test, reopening an old essay) first files the current essay under
+"Bài đã viết" (max 100), so it does not ask. A custom modal
+(`ConfirmDialog.tsx`, not `window.confirm`) is used only for what cannot be
+undone: clearing the sheet, submitting or abandoning a test, or continuing when
+storage is full. If storage is full, prompt images are dropped before text.
 
 **8. `layoutWongoji(text, cols)` is a pure function** — it never touches the
 DOM and takes `cols` as a parameter instead of hardcoding it, so changing
@@ -167,30 +159,18 @@ section 1 (not CSS wrapping). The tests in `wongojiLayout.test.ts` cover each
 rule individually. `PrintPaper` reuses this exact function at a fixed
 `PRINT_COLS`.
 
-**9. 🎯 Training mode / ⏱ Test mode (questions 53/54 — inspired by the
-behavior of wongoji.com's 훈련 모드, without copying its UI).** Free writing
-has no concept of test/training, so the mode toggle isn't shown for it (the
-same way wongoji.com keeps its "no prompt, no limits" mode separate).
+**9. Luyện tập / Thi thử (questions 53/54).** Free writing has neither.
 
-- **🎯 Training mode** (default): an independent MULTI-STAGE timeline
-  (`TrainingTimeline.tsx`) — Brainstorm / Outline / Write / Review, each stage
-  with its own start/pause/reset, with presets based on the question's
-  official time allowance plus a "Quick" preset for short practice runs
-  (`data/trainingStages.ts`). The draft pad (`DraftPad`) and auto-correction
-  hints (`FixList`) stay visible throughout to support learning.
-- **⏱ Test mode**: a SINGLE countdown that runs continuously — it cannot be
-  paused once "Start" is clicked (`TestTimerPanel.tsx`), simulating real exam
-  conditions. The paper is locked until started, and locks again immediately
-  after submission/time-up. The draft pad is fully hidden; the auto-correction
-  list is also hidden while the test is in progress, only reappearing AFTER
-  submission as a Results screen (`TestResultCard.tsx`: 자 count against the
-  required range, time used, and the corrections that were applied) — so that
-  no direct assistance is available during the test.
+- **Luyện tập** (default): four stages (`TrainingTimeline.tsx`), each with its own
+  clock. Starting a stage opens the matching side tab (draft, prompt, review).
+- **Thi thử**: a SINGLE countdown that cannot be paused. The sheet starts blank
+  and is locked until started; draft, phrases and review are hidden until the
+  essay is submitted or time runs out. After that the sheet is read-only but still
+  selectable, so review findings can be located on it.
 
-Switching content mode (question 53 ⇄ 54 ⇄ Free writing) or changing the
-active prompt resets the test state (`testStarted`/`testFinished`) and the
-timer back to their initial values — an in-progress test on the old prompt is
-never carried over to a new one.
+All clocks compute time left from a stored **deadline**, not by counting ticks:
+browsers throttle `setInterval` in background tabs, which made a tick-counting
+clock run slow. For tests the deadline is saved, so reloading does not stop it.
 
 **10. Fixed page size for questions 53/54, but content that has already been
 typed is NEVER cut off.** `ModeConfig` (`data/prompts.ts`) has
@@ -233,15 +213,56 @@ left as `border-box`, the border eats into the declared `cell` instead, the
 total still comes out to just `cell`, and the two columns drift apart row by
 row (more and more toward the bottom).
 
+**13. The hidden textarea sits at the caret cell, and vertical movement is
+handled on the grid.** Input goes through an invisible `<textarea>`, which knows
+nothing about the grid. Left alone, ↑/↓/Home/End follow the textarea's own line
+wrapping, selections are invisible, and typing scrolls the page to the textarea's
+caret instead of the visible one. So `WongojiPaper` moves the textarea to the
+caret's cell, handles those keys and mouse selection through `lib/caretNav.ts`,
+and paints the selected cells itself. Keys are ignored while an IME composition is
+in progress.
+
+**14. The self-check is rule-based and prefers silence to false alarms.**
+`essayCheck.ts` flags only what a pattern can recognise reliably: speech-style
+endings, colloquial words, missing spaces, length, paragraphs, copied prompt text,
+figures from the question 53 prompt not mentioned. It does not judge grammar or
+content, and the UI says so. Quoted speech is skipped.
+
+**15. The prompt column is wider when the prompt is an image.** A text prompt
+reads well at 372px, a scanned chart does not, so image prompts default to 42% of
+the desk. The user can drag the splitter (or use ←/→, double-click to reset); each
+kind remembers its own width in `localStorage`. The limits live in CSS
+(`.wg-desk`): the paper always keeps room for 20 cells per row.
+
+**16. The two main fonts are bundled.** Noto Sans KR (UI) and Gowun Batang (default
+paper font) come from the `@fontsource` packages, imported in `main.tsx`; both are
+OFL-licensed. They are split by `unicode-range`, so only the slices in use are
+downloaded. The other paper fonts are optional and still load from Google Fonts in
+the background. In the fallback stack, fonts with full Vietnamese coverage must come
+before the Korean ones, which lack letters such as "ồ" and would be mixed in
+mid-word.
+
+**17. Rule examples are laid out by the real engine.** In `data/rules.ts` an example
+given as `text` goes through `layoutWongoji`, so the drawing cannot drift from the
+paper. Hand-written `rows` are only for wrong examples and for the one case where the
+textbook differs from the engine: a period sharing a cell with a closing quote. That
+rule carries a `note` saying what the paper does.
+
+**18. Numbers and Latin words at the end of a line.** If a run is one cell short, its
+last cell goes in the margin; if it is short by more, the whole run moves to the next
+line, unless it is longer than a full line. The source material says "a little" goes
+in the margin without giving a number; one cell is this app's choice, because that is
+what fits beside the grid. An ellipsis landing on the last cell takes only that cell.
+Like punctuation in the margin, these are not counted as 자.
+
 ## Not done yet / known limitations
 
 - Prompt image OCR: none — images are shown as-is, the user reads them directly.
 - Automatic 원문 → Vietnamese translation: none, replaced by a manually-typed
   note field.
-- Not yet tested directly in a real browser during recent work sessions (the
-  Chrome extension couldn't connect) — verified via `tsc -b`, `vitest run`,
-  and `npm run build`, all of which pass; in particular, print behavior (cell
-  size, dark-theme colors) has only been inferred from CSS/DOM, not checked
-  against an actual printout — so run `npm run dev` yourself and try "Print
-  essay"/"Print blank paper" through the browser's print preview before
-  treating it as final.
+- Essays live in one browser only: no sync and no export file. Images of your own
+  prompts are not kept with saved essays.
+- Two tabs open at once: saved essays are merged, but the sheet being written is
+  last-write-wins.
+- Checked in Chromium only (including print to PDF); Safari, Firefox and a real
+  phone keyboard have not been tested.

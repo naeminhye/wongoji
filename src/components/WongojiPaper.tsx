@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { type WongojiLayout, glyphScale, layoutWongoji, nearestSrc } from "../lib/wongojiLayout";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent } from "react";
+import { type WongojiLayout, glyphScale, layoutWongoji } from "../lib/wongojiLayout";
+import { moveByRow, posAtSrc, rowEdge, selectedCells, srcAtPos } from "../lib/caretNav";
 import { computeCols, groupSizeForCols } from "../lib/responsiveCols";
 import { gutterMarkAt } from "../lib/gutterMarks";
 import { computeRows } from "../lib/pageRows";
@@ -11,6 +12,19 @@ import CellGlyph from "./CellGlyph";
  * cột, xem groupSizeForCols): bó dòng dùng 4 để khối ô ngắn hơn theo chiều
  * cao, dễ đếm dòng hơn khi viết. */
 const ROW_GROUP_SIZE = 4;
+
+/** Bề rộng cột số bên phải lưới: chừa chỗ cho dấu câu viết tràn lề (cạnh ô
+ * cuối dòng) rồi mới tới số 50, 100, 150… */
+const GUTTER_WIDTH = 24;
+const GUTTER_GAP = 13;
+
+/** Yêu cầu bôi chọn một đoạn từ bên ngoài (bảng Rà soát). `id` đổi mỗi lần bấm
+ * để bấm lại đúng chỗ cũ vẫn có tác dụng. */
+export interface JumpTarget {
+  id: number;
+  from: number;
+  to: number;
+}
 
 export interface WongojiPaperProps {
   text: string;
@@ -31,9 +45,14 @@ export interface WongojiPaperProps {
   lineColorId: ColorId;
   /** màu chữ */
   inkColorId: ColorId;
-  /** khoá trang giấy — dùng cho mục 5c (chưa chọn đề ở mode 53/54) */
+  /** khoá trang giấy: chưa chọn đề, hoặc chưa bấm giờ ở Thi thử */
   disabled?: boolean;
   lockedMessage?: string;
+  lockedAction?: { label: string; onClick: () => void };
+  /** đọc và bôi chọn được nhưng không sửa — sau khi nộp bài thi, để người học
+   * xem lại bài và nhảy tới từng chỗ trong bảng Rà soát */
+  readOnly?: boolean;
+  jump?: JumpTarget | null;
   /** báo layout mới nhất lên component cha (dùng cho fix-list, v.v.) */
   onLayout?: (layout: WongojiLayout) => void;
   className?: string;
@@ -56,15 +75,22 @@ export default function WongojiPaper({
   inkColorId,
   disabled,
   lockedMessage,
+  lockedAction,
+  readOnly,
+  jump,
   onLayout,
   className,
 }: WongojiPaperProps) {
-  const [caretSrc, setCaretSrc] = useState(0);
+  /** vùng chọn trong chuỗi gốc; `head` là đầu đang di chuyển (nơi vẽ con trỏ) */
+  const [sel, setSel] = useState({ from: 0, to: 0, head: 0 });
   const [focused, setFocused] = useState(false);
   const [fit, setFit] = useState({ cols: 20, cellSize: 38 });
 
   const taRef = useRef<HTMLTextAreaElement>(null);
-  const wrapRef = useRef<HTMLDivElement>(null);
+  /** đầu cố định khi kéo chuột để bôi chọn */
+  const dragAnchor = useRef<number | null>(null);
+  /** cột muốn giữ khi bấm ↑/↓ liên tiếp qua các dòng ngắn dài khác nhau */
+  const goalCol = useRef<number | null>(null);
   /** đo đúng độ rộng khả dụng của lưới (không tính padding riêng của .paper) */
   const gridRef = useRef<HTMLDivElement>(null);
 
@@ -106,36 +132,114 @@ export default function WongojiPaper({
     return () => ro.disconnect();
   }, []);
 
-  const syncCaret = useCallback(() => {
+  const caretPos = useMemo(() => posAtSrc(L, sel.head), [sel.head, L]);
+  const selected = useMemo(() => selectedCells(L, sel.from, sel.to), [L, sel.from, sel.to]);
+
+  /** đọc vùng chọn thật từ textarea (sau khi gõ, ←/→, Cmd+A, …) */
+  const syncSel = () => {
     const el = taRef.current;
-    if (el) setCaretSrc(el.selectionStart ?? 0);
-  }, []);
+    if (!el) return;
+    const head = el.selectionDirection === "backward" ? el.selectionStart : el.selectionEnd;
+    setSel((prev) =>
+      prev.from === el.selectionStart && prev.to === el.selectionEnd && prev.head === head
+        ? prev
+        : { from: el.selectionStart, to: el.selectionEnd, head },
+    );
+  };
 
-  const caretPos = useMemo(() => {
-    const hit = L.caretMap.find((e) => e.src >= caretSrc);
-    return hit ? hit.pos : L.endPos;
-  }, [caretSrc, L]);
-
-  const focusAt = (srcIndex: number) => {
+  const select = (anchor: number, head: number) => {
     const el = taRef.current;
     if (!el || disabled) return;
-    el.focus();
-    const i = Math.min(srcIndex, text.length);
-    el.setSelectionRange(i, i);
-    setCaretSrc(i);
+    el.focus({ preventScroll: true });
+    el.setSelectionRange(Math.min(anchor, head), Math.max(anchor, head), head < anchor ? "backward" : "forward");
+    syncSel();
   };
+
+  /* Textarea ẩn nằm ngay tại ô con trỏ, nên cuộn theo nó là cuộn theo đúng chỗ
+     đang viết. Trước đây nó phủ cả trang: gõ ở cuối bài dài là trang giật lên. */
+  useLayoutEffect(() => {
+    const el = taRef.current;
+    if (el && document.activeElement === el) el.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [caretPos]);
+
+  useEffect(() => {
+    const el = taRef.current;
+    if (!jump || !el) return;
+    el.focus({ preventScroll: true });
+    el.setSelectionRange(jump.from, jump.to);
+    syncSel(); // đổi vùng chọn bằng code không chắc phát sự kiện onSelect
+    el.scrollIntoView({ block: "center" });
+  }, [jump]);
+
+  const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    // đang ghép âm tiết (IME) hoặc có phím tắt hệ thống → để trình duyệt lo
+    if (e.nativeEvent.isComposing || e.metaKey || e.ctrlKey || e.altKey) return;
+    const vertical = e.key === "ArrowUp" ? -1 : e.key === "ArrowDown" ? 1 : 0;
+    const edge = e.key === "Home" ? "start" : e.key === "End" ? "end" : null;
+    if (!vertical) goalCol.current = null;
+    if (!vertical && !edge) return;
+    e.preventDefault();
+    const el = e.currentTarget;
+    const backward = el.selectionDirection === "backward";
+    const head = backward ? el.selectionStart : el.selectionEnd;
+    const anchor = backward ? el.selectionEnd : el.selectionStart;
+    if (vertical) goalCol.current ??= posAtSrc(L, head) % cols;
+    const next = edge ? rowEdge(L, head, edge) : moveByRow(L, head, vertical, goalCol.current ?? 0);
+    select(e.shiftKey ? anchor : next, next);
+  };
+
+  /** vị trí trong bài ứng với điểm bấm; nửa phải của ô = sau chữ đó */
+  const srcFromMouse = (e: MouseEvent): number | null => {
+    const target = (e.target as HTMLElement).closest<HTMLElement>("[data-pos]");
+    if (!target) return null;
+    const p = Number(target.dataset.pos);
+    const box = target.getBoundingClientRect();
+    const after = L.cells.has(p) && e.clientX > box.left + box.width / 2;
+    return srcAtPos(L, after && (p + 1) % cols !== 0 ? p + 1 : p);
+  };
+
+  const onMouseDown = (e: MouseEvent) => {
+    if (disabled || e.button !== 0) return;
+    e.preventDefault();
+    goalCol.current = null;
+    const src = srcFromMouse(e) ?? text.length;
+    if (e.detail === 2) {
+      // nhấp đúp: chọn cả từ
+      const isWord = (ch: string | undefined) => ch !== undefined && /[\p{L}\p{N}]/u.test(ch);
+      let from = src;
+      let to = src;
+      while (isWord(text[from - 1])) from--;
+      while (isWord(text[to])) to++;
+      select(from, to);
+      return;
+    }
+    const anchor = e.shiftKey ? (sel.head === sel.from ? sel.to : sel.from) : src;
+    dragAnchor.current = anchor;
+    select(anchor, src);
+  };
+
+  const onMouseMove = (e: MouseEvent) => {
+    if (dragAnchor.current === null) return;
+    if ((e.buttons & 1) === 0) {
+      dragAnchor.current = null;
+      return;
+    }
+    const src = srcFromMouse(e);
+    if (src !== null) select(dragAnchor.current, src);
+  };
+
+  const caretRow = Math.floor(caretPos / cols);
+  // cao mỗi dòng = ô + viền dưới 1px; kiểu "Thông thường" thêm viền trên + khoảng ghi chú
+  const caretTop = 1 + caretRow * (isPlain ? cell + 2 + rowGap : cell + 1);
 
   return (
     <div
-      ref={wrapRef}
-      className={`no-print${className ? ` ${className}` : ""}`}
+      className={`no-print wg-paper${className ? ` ${className}` : ""}`}
       style={
         {
           position: "relative",
           background: "var(--paper)",
-          padding: "18px 12px 18px 16px",
-          borderRadius: "var(--radius-md)",
-          cursor: disabled ? "not-allowed" : "text",
+          cursor: disabled ? "default" : "text",
           // ghi đè CỤC BỘ (chỉ trong cây con này) 2 biến CSS toàn cục --grid/
           // --grid-soft/--ink theo màu người dùng chọn — KHÔNG đụng tới biến
           // gốc ở :root (đang dùng chung cho cả nút bấm, StatusPanel...),
@@ -148,10 +252,8 @@ export default function WongojiPaper({
           "--ink": inkColor.bold,
         } as CSSProperties
       }
-      onMouseDown={(e) => {
-        if (disabled) return;
-        if (e.target === e.currentTarget) focusAt(text.length);
-      }}
+      onMouseDown={onMouseDown}
+      onMouseMove={onMouseMove}
     >
       <div style={{ display: "flex" }}>
         {/* Wrapper đo độ rộng khả dụng — flex-grow để lấp hết chỗ trống cho
@@ -164,6 +266,7 @@ export default function WongojiPaper({
         <div ref={gridRef} style={{ flex: "1 1 auto", minWidth: 0 }}>
           <div
             style={{
+              position: "relative",
               width: cols * cell,
               fontFamily,
               // kiểu "Thông thường" (isPlain): mỗi dòng tự bọc viền riêng
@@ -173,7 +276,6 @@ export default function WongojiPaper({
               borderLeft: isPlain ? undefined : "1px solid var(--grid)",
               borderRight: isPlain ? undefined : "1px solid var(--grid)",
               background: "var(--paper)",
-              opacity: disabled ? 0.55 : 1,
             }}
           >
             {Array.from({ length: rows }, (_, r) => {
@@ -210,6 +312,7 @@ export default function WongojiPaper({
                   return (
                     <div
                       key={c}
+                      data-pos={p}
                       style={{
                         position: "relative",
                         boxSizing: "border-box",
@@ -218,17 +321,13 @@ export default function WongojiPaper({
                         justifyContent: "center",
                         borderRight: c === cols - 1 ? undefined : `1px solid ${isPlain || isGroupMark ? "var(--grid)" : "var(--grid-soft)"}`,
                         color: "var(--ink)",
+                        background: selected.has(p) ? "var(--select)" : undefined,
                         lineHeight: 1,
                         width: cell,
                         height: cell,
                       }}
-                      onMouseDown={(e) => {
-                        if (disabled) return;
-                        e.preventDefault();
-                        focusAt(cl ? cl.start : nearestSrc(L, p, text.length));
-                      }}
                     >
-                      <CellGlyph cell={cl} fontSize={cell * glyphScale(cl)} />
+                      <CellGlyph cell={cl} fontSize={cell * glyphScale(cl)} sideFontSize={cell * 0.5} />
                       {isCaret && (
                         <span
                           className="wg-caret"
@@ -241,6 +340,30 @@ export default function WongojiPaper({
                 </div>
               );
             })}
+
+            {/* Ô nhập ẩn, đi theo con trỏ — IME gõ ngay trên trang giấy. Cỡ chữ
+                16px để iOS không tự phóng to trang khi chạm vào. */}
+            <textarea
+              ref={taRef}
+              className="wg-paper-input"
+              value={text}
+              disabled={disabled}
+              readOnly={readOnly}
+              onChange={(e) => {
+                goalCol.current = null;
+                onChange(e.target.value);
+                syncSel();
+              }}
+              onKeyDown={onKeyDown}
+              onSelect={syncSel}
+              onFocus={() => setFocused(true)}
+              onBlur={() => setFocused(false)}
+              spellCheck={false}
+              autoCapitalize="off"
+              autoCorrect="off"
+              aria-label="Ô nhập 원고지"
+              style={{ left: (caretPos % cols) * cell, top: caretTop, width: cell, height: cell }}
+            />
           </div>
         </div>
 
@@ -264,7 +387,7 @@ export default function WongojiPaper({
             y như cũ. Kiểu "Thông thường" (isPlain) còn có thêm marginBottom
             (rowGap) và borderTop ở MỌI dòng (không chỉ dòng đầu) — gutter
             phải mượn đúng y hệt để 2 cột luôn cao bằng nhau từng dòng một. */}
-        <div style={{ marginLeft: 6, flexShrink: 0, display: "flex", flexDirection: "column" }}>
+        <div aria-hidden="true" style={{ marginLeft: GUTTER_GAP, width: GUTTER_WIDTH, flexShrink: 0, display: "flex", flexDirection: "column" }}>
           {Array.from({ length: rows }, (_, r) => {
             const mark = gutterMarkAt(r, cols);
             return (
@@ -275,7 +398,7 @@ export default function WongojiPaper({
                   boxSizing: "content-box",
                   position: "relative",
                   fontSize: 10,
-                  color: "var(--dim)",
+                  color: "var(--paper-dim)",
                   marginBottom: isPlain ? rowGap : undefined,
                   borderBottom: "1px solid transparent",
                   borderTop: isPlain || r === 0 ? "1px solid transparent" : undefined,
@@ -290,62 +413,15 @@ export default function WongojiPaper({
         </div>
       </div>
 
-      {/* invisible input surface — IME gõ ngay trên trang giấy */}
-      <textarea
-        ref={taRef}
-        value={text}
-        disabled={disabled}
-        onChange={(e) => {
-          onChange(e.target.value);
-          requestAnimationFrame(syncCaret);
-        }}
-        onKeyUp={syncCaret}
-        onClick={syncCaret}
-        onSelect={syncCaret}
-        onFocus={() => setFocused(true)}
-        onBlur={() => setFocused(false)}
-        spellCheck={false}
-        aria-label="Ô nhập 원고지"
-        style={{
-          position: "absolute",
-          inset: 0,
-          width: "100%",
-          height: "100%",
-          opacity: 0,
-          pointerEvents: "none",
-          border: 0,
-          resize: "none",
-          background: "transparent",
-          color: "transparent",
-          caretColor: "transparent",
-        }}
-      />
-
       {disabled && lockedMessage && (
-        <div
-          style={{
-            position: "absolute",
-            inset: 0,
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            background: "rgba(20,25,27,0.28)",
-            borderRadius: "var(--radius-md)",
-          }}
-        >
-          <div
-            style={{
-              background: "var(--bg-soft)",
-              border: "1px solid var(--line)",
-              color: "var(--text)",
-              padding: "12px 18px",
-              fontSize: 15,
-              borderRadius: "var(--radius-sm)",
-              maxWidth: 320,
-              textAlign: "center",
-            }}
-          >
-            {lockedMessage}
+        <div className="wg-paper-lock">
+          <div className="wg-paper-lock-card">
+            <p>{lockedMessage}</p>
+            {lockedAction && (
+              <button className="wg-btn on" onMouseDown={(e) => e.stopPropagation()} onClick={lockedAction.onClick}>
+                {lockedAction.label}
+              </button>
+            )}
           </div>
         </div>
       )}

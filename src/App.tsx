@@ -1,395 +1,625 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { MODES, SAMPLE_PROMPTS, type WongojiPrompt } from "./data/prompts";
 import { DEFAULT_FONT_ID, FONT_OPTIONS, resolveFontFamily } from "./data/fonts";
-import { CELL_STYLE_OPTIONS, DEFAULT_CELL_STYLE, type CellStyle } from "./data/cellStyle";
-import { COLOR_OPTIONS, DEFAULT_INK_COLOR, DEFAULT_LINE_COLOR, type ColorId } from "./data/inkColors";
+import { CELL_STYLE_OPTIONS, DEFAULT_CELL_STYLE } from "./data/cellStyle";
+import { COLOR_OPTIONS, DEFAULT_INK_COLOR, DEFAULT_LINE_COLOR } from "./data/inkColors";
+import type { StageKey } from "./data/trainingStages";
+import { checkEssay } from "./lib/essayCheck";
+import {
+  IDLE_TEST,
+  addEssay,
+  browserStore,
+  loadEssays,
+  loadWorkspace,
+  saveEssays,
+  saveWorkspace,
+  type Mode,
+  type PracticeMode,
+  type SaveResult,
+  type SavedEssay,
+  type TestState,
+  type Workspace,
+} from "./lib/storage";
+import { secsLeft } from "./lib/time";
 import { countWongoji, type WongojiLayout } from "./lib/wongojiLayout";
-import WongojiPaper from "./components/WongojiPaper";
-import PrintPaper from "./components/PrintPaper";
 import ActivePromptCard from "./components/ActivePromptCard";
-import StatusPanel from "./components/StatusPanel";
+import ConfirmDialog from "./components/ConfirmDialog";
+import CountMeter from "./components/CountMeter";
+import DraftPad from "./components/DraftPad";
+import EssaysModal from "./components/EssaysModal";
+import Icon from "./components/Icon";
+import ImageViewer from "./components/ImageViewer";
+import LookSettings, { type Look, type Theme } from "./components/LookSettings";
+import PhraseBankPanel from "./components/PhraseBankPanel";
+import Popover from "./components/Popover";
+import PracticeModeToggle from "./components/PracticeModeToggle";
+import PrintPaper from "./components/PrintPaper";
+import PromptPanel from "./components/PromptPanel";
+import ReviewPanel from "./components/ReviewPanel";
+import RulesModal from "./components/RulesModal";
+import SideSplitter from "./components/SideSplitter";
+import TestResultCard from "./components/TestResultCard";
+import TestTimerPanel from "./components/TestTimerPanel";
 import TimerPanel from "./components/TimerPanel";
 import TrainingTimeline from "./components/TrainingTimeline";
-import TestTimerPanel from "./components/TestTimerPanel";
-import TestResultCard from "./components/TestResultCard";
-import PracticeModeToggle, { type PracticeMode } from "./components/PracticeModeToggle";
-import FixList from "./components/FixList";
-import RulesModal from "./components/RulesModal";
-import ConfirmDialog from "./components/ConfirmDialog";
-import PromptPanel from "./components/PromptPanel";
-import DraftPad from "./components/DraftPad";
-import PhraseBankPanel from "./components/PhraseBankPanel";
+import WongojiPaper, { type JumpTarget } from "./components/WongojiPaper";
 
-type Mode = "q53" | "q54" | "free";
-type Theme = "light" | "dark";
 const MODE_KEYS: Mode[] = ["q53", "q54", "free"];
-
 const THEME_KEY = "wg-theme";
+const store = browserStore();
 
-type ConfirmState = { kind: "switch"; prompt: WongojiPrompt } | { kind: "clear" } | null;
-type PrintMode = "content" | "blank";
+/** đề có ảnh cần cột rộng hơn đề chữ, nên mỗi loại nhớ một bề rộng riêng */
+type SideKind = "text" | "image";
+const SIDE_KEY: Record<SideKind, string> = { text: "wg-side-text", image: "wg-side-image" };
+const SIDE_DEFAULT: Record<SideKind, string> = { text: "372px", image: "42%" };
+const loadSideWidth = (kind: SideKind) => Number(store.getItem(SIDE_KEY[kind])) || null;
+
+type SideTab = "prompt" | "draft" | "phrases" | "review";
+const TAB_LABEL: Record<SideTab, string> = { prompt: "Đề bài", draft: "Nháp", phrases: "Cụm từ", review: "Rà soát" };
+/** bước luyện nào thì mở công cụ nấy */
+const STAGE_TAB: Record<StageKey, SideTab> = { brainstorm: "draft", outline: "draft", write: "prompt", review: "review" };
+
+interface ConfirmRequest {
+  title: string;
+  message: string;
+  label: string;
+  danger?: boolean;
+  run: () => void;
+}
 
 function resolveInitialTheme(): Theme {
-  const saved = localStorage.getItem(THEME_KEY);
+  const saved = store.getItem(THEME_KEY);
   if (saved === "light" || saved === "dark") return saved;
   return window.matchMedia?.("(prefers-color-scheme: light)").matches ? "light" : "dark";
 }
 
+/** id đã lưu có thể không còn trong danh sách tuỳ chọn hiện tại → về mặc định */
+function resolveLook(saved: Workspace["look"]): Look {
+  return {
+    fontId: FONT_OPTIONS.find((f) => f.id === saved.fontId)?.id ?? DEFAULT_FONT_ID,
+    cellStyle: CELL_STYLE_OPTIONS.find((o) => o.id === saved.cellStyle)?.id ?? DEFAULT_CELL_STYLE,
+    lineColorId: COLOR_OPTIONS.find((c) => c.id === saved.lineColorId)?.id ?? DEFAULT_LINE_COLOR,
+    inkColorId: COLOR_OPTIONS.find((c) => c.id === saved.inkColorId)?.id ?? DEFAULT_INK_COLOR,
+    showRaw: saved.showRaw,
+  };
+}
+
 export default function App() {
-  const [mode, setMode] = useState<Mode>("q53");
-  const [textByMode, setTextByMode] = useState<Record<Mode, string>>({ q53: "", q54: "", free: "" });
-  const [activePromptByMode, setActivePromptByMode] = useState<Record<"q53" | "q54", WongojiPrompt | null>>({ q53: null, q54: null });
-  const [draftByMode, setDraftByMode] = useState<Record<Mode, string>>({ q53: "", q54: "", free: "" });
-
+  const [initial] = useState(() => loadWorkspace(store));
+  const [mode, setMode] = useState<Mode>(initial.mode);
+  const [practiceMode, setPracticeMode] = useState<PracticeMode>(initial.practiceMode);
+  const [textByMode, setTextByMode] = useState(initial.text);
+  const [draftByMode, setDraftByMode] = useState(initial.draft);
+  const [promptByMode, setPromptByMode] = useState(initial.prompt);
+  const [test, setTest] = useState<TestState>(initial.test);
+  const [look, setLook] = useState<Look>(() => resolveLook(initial.look));
   const [theme, setTheme] = useState<Theme>(resolveInitialTheme);
-  const [fontId, setFontId] = useState<string>(DEFAULT_FONT_ID);
-  const [cellStyle, setCellStyle] = useState<CellStyle>(DEFAULT_CELL_STYLE);
-  const [lineColorId, setLineColorId] = useState<ColorId>(DEFAULT_LINE_COLOR);
-  const [inkColorId, setInkColorId] = useState<ColorId>(DEFAULT_INK_COLOR);
-  const [showRaw, setShowRaw] = useState(false);
-  const [printMode, setPrintMode] = useState<PrintMode>("content");
-  const [lastLayout, setLastLayout] = useState<WongojiLayout | null>(null);
+  const [essays, setEssays] = useState<SavedEssay[]>(() => loadEssays(store));
 
-  const [secs, setSecs] = useState(MODES.q53.timer);
-  const [running, setRunning] = useState(false);
-
-  /* ⏱ Chế độ thi / 🎯 Chế độ luyện — chỉ có ý nghĩa ở câu 53/54 (Viết tự do
-     "no prompt, no limits" nên bỏ qua, giống cách wongoji.com tách 2 mode
-     thi/luyện ra khỏi chế độ viết tự do). */
-  const [practiceMode, setPracticeMode] = useState<PracticeMode>("training");
-  const [testStarted, setTestStarted] = useState(false);
-  const [testFinished, setTestFinished] = useState(false);
-
+  const [sideTab, setSideTab] = useState<SideTab>("prompt");
+  const [picking, setPicking] = useState(false);
   const [rulesOpen, setRulesOpen] = useState(false);
-  const [confirmState, setConfirmState] = useState<ConfirmState>(null);
+  const [essaysOpen, setEssaysOpen] = useState(false);
+  const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
+  const [toast, setToast] = useState<{ id: number; message: string } | null>(null);
+  const [saveResult, setSaveResult] = useState<SaveResult>("ok");
+  const [jump, setJump] = useState<JumpTarget | null>(null);
+  const [printBlank, setPrintBlank] = useState(false);
+  const [viewing, setViewing] = useState<number | null>(null);
+  const [sideWidth, setSideWidth] = useState<Record<SideKind, number | null>>(() => ({ text: loadSideWidth("text"), image: loadSideWidth("image") }));
+  const sideRef = useRef<HTMLElement>(null);
+  const [lastLayout, setLastLayout] = useState<WongojiLayout | null>(null);
 
   const cfg = MODES[mode];
   const text = textByMode[mode];
-  const activePrompt = mode === "free" ? null : activePromptByMode[mode];
+  const counted = useMemo(() => countWongoji(text), [text]);
+  const prompt = mode === "free" ? null : promptByMode[mode];
   const isTest = mode !== "free" && practiceMode === "test";
-  const locked = (cfg.requiresPrompt && !activePrompt) || (isTest && (!testStarted || testFinished));
+  const testRunning = isTest && test.status === "running";
+  const testDone = isTest && test.status === "done";
+  const needsPrompt = cfg.requiresPrompt && !prompt;
 
-  /* áp theme lên <html> + lưu lựa chọn — không tự mở popup gì khi load trang */
+  const setText = (t: string) => setTextByMode((prev) => ({ ...prev, [mode]: t }));
+  const notify = useCallback((message: string) => setToast({ id: Date.now(), message }), []);
+
+  useEffect(() => {
+    if (!toast) return;
+    const id = setTimeout(() => setToast(null), 5000);
+    return () => clearTimeout(id);
+  }, [toast]);
+
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
-    localStorage.setItem(THEME_KEY, theme);
+    try {
+      store.setItem(THEME_KEY, theme);
+    } catch {
+      /* không lưu được lựa chọn theme thì thôi, không ảnh hưởng bài viết */
+    }
   }, [theme]);
 
-  /* đồng hồ đếm ngược — dùng chung cho Viết tự do và ⏱ Chế độ thi (🎯 Chế độ
-     luyện có đồng hồ riêng nhiều chặng trong TrainingTimeline) */
+  const images = prompt?.imageDataUrls ?? [];
+  const sideKind: SideKind = images.length > 0 ? "image" : "text";
+  const resizeSide = (width: number | null) => setSideWidth((prev) => ({ ...prev, [sideKind]: width }));
   useEffect(() => {
-    if (!running) return;
-    const id = setInterval(() => setSecs((s) => Math.max(0, s - 1)), 1000);
-    return () => clearInterval(id);
-  }, [running]);
+    try {
+      for (const kind of ["text", "image"] as const) store.setItem(SIDE_KEY[kind], String(sideWidth[kind] ?? ""));
+    } catch {
+      /* không nhớ được bề rộng cột thì lần sau về mặc định */
+    }
+  }, [sideWidth]);
+
+  /* ── tự lưu: gom các lần gõ liền nhau, và ghi ngay khi rời/ẩn trang ── */
+  const workspace: Workspace = useMemo(
+    () => ({ mode, practiceMode, text: textByMode, draft: draftByMode, prompt: promptByMode, test, look }),
+    [mode, practiceMode, textByMode, draftByMode, promptByMode, test, look],
+  );
+  const workspaceRef = useRef(workspace);
   useEffect(() => {
-    if (secs === 0) setRunning(false);
-  }, [secs]);
-  /* hết giờ khi đang thi → tự nộp bài, không cần bấm tay */
+    workspaceRef.current = workspace;
+    const id = setTimeout(() => setSaveResult(saveWorkspace(store, workspace)), 400);
+    return () => clearTimeout(id);
+  }, [workspace]);
   useEffect(() => {
-    if (isTest && testStarted && !testFinished && secs === 0) setTestFinished(true);
-  }, [isTest, testStarted, testFinished, secs]);
+    const flush = () => saveWorkspace(store, workspaceRef.current);
+    window.addEventListener("pagehide", flush);
+    document.addEventListener("visibilitychange", flush);
+    return () => {
+      window.removeEventListener("pagehide", flush);
+      document.removeEventListener("visibilitychange", flush);
+    };
+  }, []);
+
+  /* Cmd/Ctrl+P sau khi "In giấy trống" phải in ra bài viết như thường */
+  useEffect(() => {
+    const reset = () => setPrintBlank(false);
+    window.addEventListener("afterprint", reset);
+    return () => window.removeEventListener("afterprint", reset);
+  }, []);
+
+  /* ── cất bài ── */
+  const archive = (m: Mode, extra: Partial<SavedEssay> = {}): boolean => {
+    const essay: SavedEssay = {
+      id: crypto.randomUUID?.() ?? String(Date.now()),
+      savedAt: Date.now(),
+      mode: m,
+      kind: m === "free" ? "free" : "training",
+      prompt: m === "free" ? null : promptByMode[m],
+      text: textByMode[m],
+      counted: countWongoji(textByMode[m]),
+      ...extra,
+    };
+    // đọc lại từ bộ nhớ trước khi ghi: có thể đang mở app ở một tab khác
+    const next = addEssay(loadEssays(store), essay);
+    if (!saveEssays(store, next)) return false;
+    setEssays(next);
+    return true;
+  };
+
+  /** Cất bài đang viết rồi mới làm việc khác cần giấy trống; không cất được thì hỏi. */
+  const stashThen = (m: Mode, run: () => void) => {
+    if (textByMode[m].trim() === "") {
+      run();
+    } else if (archive(m)) {
+      run();
+      notify("Bài trước đã được cất vào Bài đã viết.");
+    } else {
+      setConfirm({
+        title: "Không cất được bài đang viết",
+        message: "Trình duyệt không còn chỗ lưu. Nếu tiếp tục, bài trên giấy sẽ mất. Hãy sao chép bài ra ngoài trước.",
+        label: "Vẫn tiếp tục",
+        danger: true,
+        run,
+      });
+    }
+  };
+
+  /** Việc làm huỷ bài thi đang chạy thì phải hỏi trước. */
+  const leaveTestThen = (run: () => void) => {
+    if (!testRunning) {
+      run();
+      return;
+    }
+    setConfirm({
+      title: "Bỏ dở bài thi?",
+      message: "Đồng hồ sẽ bị huỷ và bài này không được tính là một lần thi. Chữ đã viết không bị mất.",
+      label: "Bỏ dở",
+      danger: true,
+      run,
+    });
+  };
 
   const switchMode = (m: Mode) => {
-    setMode(m);
-    setRunning(false);
-    setSecs(MODES[m].timer);
-    setTestStarted(false);
-    setTestFinished(false);
+    if (m === mode) return;
+    leaveTestThen(() => {
+      setMode(m);
+      setTest(IDLE_TEST);
+      setPicking(false);
+      setSideTab("prompt");
+    });
   };
 
   const changePracticeMode = (m: PracticeMode) => {
-    setPracticeMode(m);
-    setRunning(false);
-    setSecs(cfg.timer);
-    setTestStarted(false);
-    setTestFinished(false);
+    if (m === practiceMode) return;
+    leaveTestThen(() => {
+      setPracticeMode(m);
+      setTest(IDLE_TEST);
+    });
   };
 
-  const setText = (t: string) => setTextByMode((prev) => ({ ...prev, [mode]: t }));
-
-  const doActivatePrompt = (prompt: WongojiPrompt) => {
+  const activatePrompt = (next: WongojiPrompt) => {
     if (mode === "free") return;
-    setActivePromptByMode((prev) => ({ ...prev, [mode]: prompt }));
-    setTextByMode((prev) => ({ ...prev, [mode]: "" }));
-    setRunning(false);
-    setSecs(cfg.timer);
-    setTestStarted(false);
-    setTestFinished(false);
-  };
-
-  const startTest = () => {
-    setTestStarted(true);
-    setRunning(true);
-  };
-  const submitTest = () => {
-    setRunning(false);
-    setTestFinished(true);
-  };
-  const retryTest = () => {
-    setTestStarted(false);
-    setTestFinished(false);
-    setRunning(false);
-    setSecs(cfg.timer);
-    setText("");
-  };
-
-  const requestActivatePrompt = (prompt: WongojiPrompt) => {
-    if (mode === "free") return;
-    const current = activePromptByMode[mode];
-    if (current?.id === prompt.id) return; // đã active sẵn, không làm gì
-    if (current && textByMode[mode].trim().length > 0) {
-      setConfirmState({ kind: "switch", prompt });
-    } else {
-      doActivatePrompt(prompt);
+    const apply = () => {
+      setPromptByMode((prev) => ({ ...prev, [mode]: next }));
+      setPicking(false);
+    };
+    if (prompt?.id === next.id) {
+      apply(); // chọn lại hoặc sửa đề tự nhập: giữ nguyên bài đang viết
+      return;
     }
+    leaveTestThen(() =>
+      stashThen(mode, () => {
+        apply();
+        setText("");
+        setTest(IDLE_TEST);
+      }),
+    );
   };
 
-  const requestClear = () => {
-    if (text.trim().length > 0) {
-      setConfirmState({ kind: "clear" });
-    } else {
+  const writtenIds = useMemo(() => new Set(essays.flatMap((e) => (e.prompt ? [e.prompt.id] : []))), [essays]);
+  const activateRandom = () => {
+    if (mode === "free") return;
+    const others = SAMPLE_PROMPTS[mode].filter((s) => s.id !== prompt?.id);
+    const fresh = others.filter((s) => !writtenIds.has(s.id));
+    const pool = fresh.length > 0 ? fresh : others;
+    if (pool.length > 0) activatePrompt(pool[Math.floor(Math.random() * pool.length)]);
+  };
+
+  /* ── thi thử ── */
+  const startTest = () =>
+    stashThen(mode, () => {
       setText("");
+      setPicking(false);
+      setTest({ status: "running", endsAt: Date.now() + cfg.timer * 1000, left: cfg.timer });
+      setJump({ id: Date.now(), from: 0, to: 0 });
+    });
+  const finishTest = () => {
+    const left = secsLeft(test.endsAt, Date.now());
+    setTest({ status: "done", endsAt: 0, left });
+    setSideTab("review");
+    setConfirm(null);
+    if (text.trim() !== "" && !archive(mode, { kind: "test", usedSecs: cfg.timer - left })) {
+      notify("Trình duyệt không còn chỗ lưu nên bài thi này chưa được cất.");
+    }
+  };
+  const requestSubmit = () => {
+    const short = cfg.min - counted;
+    setConfirm({
+      title: "Nộp bài?",
+      message: short > 0 ? `Bài còn thiếu ${short}자. Nộp rồi thì không viết tiếp được nữa.` : "Nộp rồi thì không viết tiếp được nữa.",
+      label: "Nộp bài",
+      run: finishTest,
+    });
+  };
+  const retryTest = () =>
+    stashThen(mode, () => {
+      setText("");
+      setTest(IDLE_TEST);
+      setSideTab("prompt");
+    });
+
+  /* ── bài đã viết ── */
+  const reopenEssay = (e: SavedEssay) => {
+    setEssaysOpen(false);
+    leaveTestThen(() =>
+      stashThen(e.mode, () => {
+        setMode(e.mode);
+        setPracticeMode("training");
+        setTest(IDLE_TEST);
+        setTextByMode((prev) => ({ ...prev, [e.mode]: e.text }));
+        if (e.mode !== "free") {
+          const m = e.mode;
+          // bản cất không kèm ảnh đề → nếu vẫn đang mở đúng đề đó thì giữ bản có ảnh
+          setPromptByMode((prev) => ({ ...prev, [m]: prev[m]?.id === e.prompt?.id ? prev[m] : e.prompt }));
+        }
+        setPicking(false);
+      }),
+    );
+  };
+  const deleteEssay = (id: string) => {
+    const next = loadEssays(store).filter((e) => e.id !== id);
+    if (saveEssays(store, next)) setEssays(next);
+  };
+
+  const copyText = async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+      notify("Đã sao chép bài viết.");
+    } catch {
+      notify("Trình duyệt không cho sao chép. Hãy bôi chọn bài rồi bấm Ctrl/Cmd+C.");
     }
   };
 
-  const runConfirm = () => {
-    if (!confirmState) return;
-    if (confirmState.kind === "switch") doActivatePrompt(confirmState.prompt);
-    if (confirmState.kind === "clear") setText("");
-    setConfirmState(null);
-  };
-
-  const counted = useMemo(() => countWongoji(text), [text]);
-
-  const printContent = () => {
-    setPrintMode("content");
+  const print = (blank: boolean) => {
+    setPrintBlank(blank);
     requestAnimationFrame(() => window.print());
   };
-  const printBlank = () => {
-    setPrintMode("blank");
-    requestAnimationFrame(() => window.print());
+
+  /* rà soát chạy trên giá trị trễ để không làm chậm lúc gõ */
+  const deferredText = useDeferredValue(text);
+  const promptBody = prompt?.body;
+  const issues = useMemo(
+    () =>
+      checkEssay({
+        text: deferredText,
+        mode,
+        counted: countWongoji(deferredText),
+        min: MODES[mode].min,
+        max: MODES[mode].max,
+        promptBody,
+      }),
+    [deferredText, mode, promptBody],
+  );
+  /** thiếu 자 là chuyện đương nhiên khi đang viết dở nên không tính vào số báo trên tab */
+  const issueCount = issues.filter((i) => i.level === "fix" && i.id !== "under").length;
+
+  const tabs: SideTab[] =
+    mode === "free" ? ["draft", "review"] : !isTest ? ["prompt", "draft", "phrases", "review"] : testDone ? ["prompt", "review"] : ["prompt"];
+  const tab = tabs.includes(sideTab) ? sideTab : tabs[0];
+  const paperLook = {
+    fontFamily: resolveFontFamily(look.fontId),
+    cellStyle: look.cellStyle,
+    lineColorId: look.lineColorId,
+    inkColorId: look.inkColorId,
+    minCells: cfg.minCells,
+    maxCells: cfg.maxCells,
   };
 
   return (
-    <div style={{ background: "var(--bg)", color: "var(--text)", minHeight: "100vh" }}>
-      <div style={{ maxWidth: 1360, margin: "0 auto", padding: "0 20px 64px" }}>
-        {/* header */}
-        <header className="no-print" style={{ display: "flex", alignItems: "baseline", gap: 16, padding: "26px 0 14px", flexWrap: "wrap" }}>
-          <h1 style={{ margin: 0, fontSize: 24, letterSpacing: "-0.01em", fontWeight: 700 }}>
-            원고지 <span style={{ color: "var(--dim)", fontWeight: 400 }}>· luyện viết TOPIK II</span>
+    <>
+      <div className="wg-app no-print">
+        <header className="wg-header">
+          <h1>
+            <span lang="ko">원고지</span> <small>Luyện viết TOPIK II</small>
           </h1>
-          <div style={{ marginLeft: "auto", display: "flex", gap: 8, flexWrap: "wrap" }}>
-            <button className="wg-btn" onClick={() => setRulesOpen(true)}>
-              Quy tắc 원고지
+          <nav className="wg-modes" aria-label="Câu hỏi">
+            {MODE_KEYS.map((k) => (
+              <button key={k} aria-current={mode === k ? "page" : undefined} onClick={() => switchMode(k)}>
+                {MODES[k].label}
+              </button>
+            ))}
+          </nav>
+          {mode !== "free" && <PracticeModeToggle value={practiceMode} onChange={changePracticeMode} />}
+          <div className="wg-tools">
+            <button className="wg-btn quiet" onClick={() => setEssaysOpen(true)}>
+              <Icon name="notebook" />
+              <span>Bài đã viết</span> {essays.length > 0 && <span className="wg-badge soft">{essays.length}</span>}
             </button>
-            <select className="wg-select" value={fontId} onChange={(e) => setFontId(e.target.value)} aria-label="Chọn font viết">
-              {FONT_OPTIONS.map((f) => (
-                <option key={f.id} value={f.id}>
-                  {f.label}
-                </option>
-              ))}
-            </select>
-            <select
-              className="wg-select"
-              value={cellStyle}
-              onChange={(e) => setCellStyle(e.target.value as CellStyle)}
-              aria-label="Chọn kiểu ô"
-              title={CELL_STYLE_OPTIONS.find((o) => o.id === cellStyle)?.desc}
-            >
-              {CELL_STYLE_OPTIONS.map((o) => (
-                <option key={o.id} value={o.id}>
-                  {o.label}
-                </option>
-              ))}
-            </select>
-            <select className="wg-select" value={lineColorId} onChange={(e) => setLineColorId(e.target.value as ColorId)} aria-label="Chọn màu đường kẻ">
-              {COLOR_OPTIONS.map((c) => (
-                <option key={c.id} value={c.id}>
-                  Kẻ: {c.label}
-                </option>
-              ))}
-            </select>
-            <select className="wg-select" value={inkColorId} onChange={(e) => setInkColorId(e.target.value as ColorId)} aria-label="Chọn màu chữ">
-              {COLOR_OPTIONS.map((c) => (
-                <option key={c.id} value={c.id}>
-                  Chữ: {c.label}
-                </option>
-              ))}
-            </select>
-            <button className={`wg-btn ${showRaw ? "on" : ""}`} onClick={() => setShowRaw((v) => !v)}>
-              Ô nhập thô
+            <button className="wg-btn quiet" onClick={() => setRulesOpen(true)}>
+              <Icon name="grid" />
+              <span>Quy tắc 원고지</span>
             </button>
-            <button className="wg-btn" onClick={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}>
-              {theme === "dark" ? "☀️ Sáng" : "🌙 Tối"}
-            </button>
-            <button className="wg-btn" onClick={printContent}>
-              In bài viết
-            </button>
-            <button className="wg-btn" onClick={printBlank}>
-              In giấy trống
-            </button>
+            <Popover label="In" icon="printer">
+              {(close) => (
+                <>
+                  <button
+                    className="wg-menu-item"
+                    disabled={text.trim() === ""}
+                    onClick={() => {
+                      close();
+                      print(false);
+                    }}
+                  >
+                    In bài viết
+                  </button>
+                  <button
+                    className="wg-menu-item"
+                    onClick={() => {
+                      close();
+                      print(true);
+                    }}
+                  >
+                    In giấy trống
+                  </button>
+                </>
+              )}
+            </Popover>
+            <Popover label="Hiển thị" icon="sliders">
+              {() => <LookSettings look={look} theme={theme} onLook={(patch) => setLook((prev) => ({ ...prev, ...patch }))} onTheme={setTheme} />}
+            </Popover>
           </div>
         </header>
 
-        {/* mode tabs */}
-        <nav className="no-print" style={{ borderBottom: "1px solid var(--line)", marginBottom: 20, display: "flex", alignItems: "baseline", gap: 14, flexWrap: "wrap" }}>
-          {MODE_KEYS.map((k) => (
-            <button key={k} className={`wg-tab ${mode === k ? "on" : ""}`} onClick={() => switchMode(k)}>
-              {MODES[k].label}
-            </button>
-          ))}
-          {mode !== "free" && <PracticeModeToggle value={practiceMode} onChange={changePracticeMode} />}
-          <span style={{ marginLeft: "auto", fontSize: 13.5, color: "var(--dim)", paddingBottom: 8 }}>{cfg.desc}</span>
-        </nav>
+        <div className="wg-desk" style={{ "--side-w": sideWidth[sideKind] ? `${sideWidth[sideKind]}px` : SIDE_DEFAULT[sideKind] } as CSSProperties}>
+          {/* ── bên trái: đề và công cụ, luôn nằm cạnh trang giấy ── */}
+          <aside className="wg-side" ref={sideRef}>
+            <div className="wg-side-tabs" role="tablist" aria-label="Đề bài và công cụ">
+              {tabs.map((t) => (
+                <button key={t} role="tab" id={`wg-tab-${t}`} aria-selected={tab === t} aria-controls="wg-side-body" onClick={() => setSideTab(t)}>
+                  {TAB_LABEL[t]}
+                  {t === "review" && issueCount > 0 && <span className="wg-badge">{issueCount}</span>}
+                </button>
+              ))}
+            </div>
+            <div className="wg-side-body" id="wg-side-body" role="tabpanel" aria-labelledby={`wg-tab-${tab}`} key={`${mode}-${tab}`}>
+              {tab === "prompt" &&
+                mode !== "free" &&
+                (prompt && !picking ? (
+                  <>
+                    <div className="wg-prompt-head">
+                      <p className="wg-spec">{cfg.desc}</p>
+                      <div>
+                        {images.length > 0 && (
+                          <button className="wg-btn small quiet" onClick={() => setViewing(0)}>
+                            <Icon name="expand" />
+                            Xem lớn
+                          </button>
+                        )}
+                        {!testRunning && (
+                          <button className="wg-btn small quiet" onClick={() => setPicking(true)}>
+                            <Icon name="swap" />
+                            {prompt.id.startsWith("custom-") ? "Sửa hoặc đổi đề" : "Đổi đề khác"}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    <ActivePromptCard prompt={prompt} onZoom={setViewing} />
+                  </>
+                ) : (
+                  <PromptPanel
+                    samples={SAMPLE_PROMPTS[mode]}
+                    active={prompt}
+                    writtenIds={writtenIds}
+                    onActivate={activatePrompt}
+                    onRandom={activateRandom}
+                    onCancel={prompt ? () => setPicking(false) : undefined}
+                  />
+                ))}
+              {tab === "draft" && <DraftPad mode={mode} value={draftByMode[mode]} onChange={(value) => setDraftByMode((prev) => ({ ...prev, [mode]: value }))} />}
+              {tab === "phrases" && mode !== "free" && (
+                <PhraseBankPanel
+                  mode={mode}
+                  onInsert={(kr) => {
+                    setDraftByMode((prev) => ({ ...prev, [mode]: prev[mode].trim() ? `${prev[mode]}\n${kr}` : kr }));
+                    notify(`Đã thêm vào nháp: ${kr}`);
+                  }}
+                />
+              )}
+              {tab === "review" && (
+                <ReviewPanel
+                  issues={issues}
+                  fixes={lastLayout?.fixes ?? {}}
+                  empty={deferredText.trim() === ""}
+                  onJump={(s) => setJump({ id: Date.now(), from: s.from, to: s.to })}
+                  header={testDone && <TestResultCard counted={counted} min={cfg.min} max={cfg.max} timeUsedSecs={cfg.timer - test.left} />}
+                />
+              )}
+            </div>
+          </aside>
+          <SideSplitter measure={() => sideRef.current?.offsetWidth ?? 0} onResize={resizeSide} />
 
-        <div style={{ display: "flex", gap: 28, alignItems: "flex-start", flexWrap: "wrap" }}>
-          {/* ── left: prompt / draft / paper ── */}
-          <main style={{ flex: "1 1 560px", minWidth: 320, display: "flex", flexDirection: "column", gap: 16 }}>
-            {cfg.requiresPrompt ? (
-              <PromptPanel key={mode} samples={SAMPLE_PROMPTS[mode as "q53" | "q54"]} active={activePrompt} onActivate={requestActivatePrompt} />
-            ) : (
-              <section className="wg-panel no-print">
-                <p style={{ margin: 0, fontSize: 14, color: "var(--dim)" }}>Viết tự do — không có đề bài, vào là viết được ngay.</p>
-              </section>
-            )}
-
-            <ActivePromptCard prompt={activePrompt} />
-
-            {/* Ẩn nháp ở ⏱ Chế độ thi — mô phỏng điều kiện thi thật, không có trợ giúp */}
-            {!isTest && (
-              <DraftPad mode={mode} value={draftByMode[mode]} onChange={(value) => setDraftByMode((prev) => ({ ...prev, [mode]: value }))} />
-            )}
-
-            {/* Ngân hàng cụm từ theo dạng đề — chỉ có ở câu 53/54 (mỗi câu một
-                bộ cụm từ khác nhau, xem data/phraseBank.ts), ẩn cùng lúc với
-                Nháp ở ⏱ Chế độ thi vì cũng là trợ giúp lúc soạn bài. */}
-            {!isTest && mode !== "free" && (
-              <PhraseBankPanel
-                mode={mode}
-                onInsert={(kr) =>
-                  setDraftByMode((prev) => {
-                    const current = prev[mode];
-                    return { ...prev, [mode]: current.trim().length > 0 ? `${current}\n${kr}` : kr };
-                  })
-                }
-              />
-            )}
+          {/* ── bên phải: trang giấy ── */}
+          <main className="wg-main">
+            <div className="wg-strip">
+              <div className="wg-strip-row">
+                <CountMeter counted={counted} min={cfg.min} max={cfg.max} rowsUsed={lastLayout?.rowsUsed ?? 1} />
+                {mode === "free" && <TimerPanel totalSecs={cfg.timer} />}
+                {isTest && (
+                  <TestTimerPanel
+                    test={test}
+                    totalSecs={cfg.timer}
+                    canStart={!needsPrompt}
+                    onStart={startTest}
+                    onSubmit={requestSubmit}
+                    onTimeUp={finishTest}
+                    onRetry={retryTest}
+                  />
+                )}
+              </div>
+              {mode !== "free" && !isTest && (
+                <TrainingTimeline key={`${mode}-${prompt?.id ?? "none"}`} mode={mode} onStageStart={(s) => setSideTab(STAGE_TAB[s])} onStageEnd={notify} />
+              )}
+            </div>
 
             <WongojiPaper
+              key={mode}
               text={text}
               onChange={setText}
-              minCells={cfg.minCells}
-              maxCells={cfg.maxCells}
-              fontFamily={resolveFontFamily(fontId)}
-              cellStyle={cellStyle}
-              lineColorId={lineColorId}
-              inkColorId={inkColorId}
-              disabled={locked}
-              lockedMessage={
-                cfg.requiresPrompt && !activePrompt
-                  ? "Chọn đề bài để bắt đầu viết (mở tab Đề mẫu / Dán văn bản / Hình ảnh ở trên)."
-                  : testFinished
-                    ? "Đã nộp bài — bấm \"Làm lại\" ở sidebar để làm bài mới."
-                    : "Bấm \"Bắt đầu làm bài\" ở sidebar để bắt đầu tính giờ."
-              }
+              {...paperLook}
+              disabled={needsPrompt || (isTest && test.status === "idle")}
+              readOnly={testDone}
+              lockedMessage={needsPrompt ? "Chọn một đề để bắt đầu viết." : `Đồng hồ chạy liên tục ${cfg.timer / 60} phút và không tạm dừng được, như khi thi thật.`}
+              lockedAction={needsPrompt ? { label: "Lấy đề ngẫu nhiên", onClick: activateRandom } : { label: "Bắt đầu làm bài", onClick: startTest }}
+              jump={jump}
               onLayout={setLastLayout}
             />
 
-            {showRaw && (
+            {look.showRaw && (
               <textarea
-                className="no-print"
+                className="wg-input wg-raw"
+                lang="ko"
                 value={text}
-                disabled={locked}
+                disabled={needsPrompt || (isTest && test.status === "idle")}
+                readOnly={testDone}
                 onChange={(e) => setText(e.target.value)}
-                placeholder="Gõ tiếng Hàn ở đây — nội dung sẽ hiện trong ô ở trên."
-                style={{
-                  width: "100%",
-                  minHeight: 120,
-                  padding: 12,
-                  background: "var(--bg-soft)",
-                  color: "var(--text)",
-                  border: "1px solid var(--line)",
-                  borderRadius: "var(--radius-sm)",
-                  fontSize: 15,
-                  lineHeight: 1.7,
-                  resize: "vertical",
-                  boxSizing: "border-box",
-                  fontFamily: "'Apple SD Gothic Neo','Malgun Gothic','Noto Sans KR',sans-serif",
-                }}
+                placeholder="Gõ tiếng Hàn ở đây, chữ sẽ hiện trong ô ở trên."
+                aria-label="Ô nhập văn bản thường"
               />
             )}
+
+            <footer className="wg-paper-foot">
+              {saveResult === "ok" ? (
+                <p>Bài được tự lưu trên trình duyệt này.</p>
+              ) : (
+                <p className="bad" role="alert">
+                  {saveResult === "no-images"
+                    ? "Bài đã lưu, nhưng ảnh đề quá nặng nên sẽ mất khi tải lại trang."
+                    : "Không tự lưu được vì trình duyệt hết chỗ hoặc đang chặn lưu trữ. Hãy sao chép bài trước khi đóng trang."}
+                </p>
+              )}
+              <div className="wg-actions">
+                <button className="wg-btn small quiet" disabled={text === ""} onClick={() => void copyText()}>
+                  <Icon name="copy" />
+                  Sao chép
+                </button>
+                {!isTest && (
+                  <button
+                    className="wg-btn small quiet"
+                    disabled={text.trim() === ""}
+                    title="Giữ một bản trong Bài đã viết, bài trên giấy vẫn còn"
+                    onClick={() => notify(archive(mode) ? "Đã cất một bản vào Bài đã viết." : "Trình duyệt không còn chỗ lưu. Hãy xoá bớt bài cũ.")}
+                  >
+                    <Icon name="archive" />
+                    Cất bài
+                  </button>
+                )}
+                {!testDone && (
+                  <button
+                    className="wg-btn small quiet danger"
+                    disabled={text === ""}
+                    onClick={() =>
+                      setConfirm({
+                        title: "Xoá bài trên giấy?",
+                        message: "Toàn bộ chữ đang có trên giấy sẽ mất. Muốn giữ lại thì bấm Cất bài trước.",
+                        label: "Xoá bài",
+                        danger: true,
+                        run: () => setText(""),
+                      })
+                    }
+                  >
+                    <Icon name="trash" />
+                    Xoá bài
+                  </button>
+                )}
+              </div>
+            </footer>
           </main>
-
-          {/* ── right: status ── */}
-          <aside className="no-print" style={{ flex: "0 1 300px", minWidth: 260, display: "flex", flexDirection: "column", gap: 18, position: "sticky", top: 18 }}>
-            <StatusPanel counted={counted} min={cfg.min} max={cfg.max} rowsUsed={lastLayout?.rowsUsed ?? 1} />
-
-            {mode === "free" ? (
-              <TimerPanel secs={secs} running={running} onToggle={() => setRunning((v) => !v)} onReset={() => setSecs(cfg.timer)} />
-            ) : practiceMode === "training" ? (
-              <TrainingTimeline key={`${mode}-${activePrompt?.id ?? "none"}`} mode={mode} />
-            ) : (
-              <TestTimerPanel
-                secs={secs}
-                totalSecs={cfg.timer}
-                started={testStarted}
-                finished={testFinished}
-                onStart={startTest}
-                onSubmit={submitTest}
-                onRetry={retryTest}
-              />
-            )}
-
-            {/* Chế độ thi: ẩn gợi ý tự động chỉnh cho tới khi nộp bài, mô
-                phỏng điều kiện thi thật; nộp xong thì hiện thẳng Kết quả
-                (đã gồm cả các chỗ tự động chỉnh) thay cho FixList thường. */}
-            {isTest && testFinished ? (
-              <TestResultCard counted={counted} min={cfg.min} max={cfg.max} timeUsedSecs={cfg.timer - secs} fixes={lastLayout?.fixes ?? {}} />
-            ) : (
-              !(isTest && !testFinished) && <FixList fixes={lastLayout?.fixes ?? {}} />
-            )}
-
-            <div style={{ display: "flex", gap: 8 }}>
-              <button className="wg-btn" style={{ flex: 1 }} onClick={() => navigator.clipboard?.writeText(text)}>
-                Sao chép
-              </button>
-              <button className="wg-btn danger" style={{ flex: 1 }} onClick={requestClear}>
-                Xoá
-              </button>
-            </div>
-          </aside>
         </div>
       </div>
 
-      {/* Bản in — lưới cỡ mm cố định, tách khỏi lưới responsive trên màn hình.
-          ActivePromptCard ở trên (trong <main>) không mang class no-print nên
-          tự in kèm; không cần render thêm một bản nữa ở đây. */}
-      <PrintPaper
-        text={printMode === "blank" ? "" : text}
-        fontFamily={resolveFontFamily(fontId)}
-        minCells={cfg.minCells}
-        maxCells={cfg.maxCells}
-        cellStyle={cellStyle}
-        lineColorId={lineColorId}
-        inkColorId={inkColorId}
-      />
+      {/* Bản in: đề bài + lưới cỡ mm cố định, tách khỏi mọi thứ trên màn hình */}
+      <div className="wg-print">
+        {prompt && <ActivePromptCard prompt={prompt} />}
+        <PrintPaper text={printBlank ? "" : text} {...paperLook} />
+      </div>
 
+      <ImageViewer images={images} index={viewing} onIndex={setViewing} onClose={() => setViewing(null)} />
       <RulesModal open={rulesOpen} onClose={() => setRulesOpen(false)} />
-
+      <EssaysModal open={essaysOpen} essays={essays} onClose={() => setEssaysOpen(false)} onReopen={reopenEssay} onDelete={deleteEssay} />
       <ConfirmDialog
-        open={confirmState !== null}
-        title={confirmState?.kind === "clear" ? "Xoá nội dung" : "Chuyển sang đề khác"}
-        message={
-          confirmState?.kind === "clear"
-            ? "Toàn bộ nội dung đang viết sẽ bị xoá. Bạn có chắc chắn không?"
-            : "Bạn đang viết dở nội dung hiện tại. Chuyển sang đề khác sẽ xoá nội dung đang viết. Tiếp tục?"
-        }
-        confirmLabel={confirmState?.kind === "clear" ? "Xoá" : "Chuyển"}
-        danger
-        onConfirm={runConfirm}
-        onCancel={() => setConfirmState(null)}
+        open={confirm !== null}
+        title={confirm?.title ?? ""}
+        message={confirm?.message ?? ""}
+        confirmLabel={confirm?.label}
+        danger={confirm?.danger}
+        onConfirm={() => {
+          setConfirm(null);
+          confirm?.run();
+        }}
+        onCancel={() => setConfirm(null)}
       />
-    </div>
+      <div className="wg-toast no-print" role="status">
+        {toast && <span key={toast.id}>{toast.message}</span>}
+      </div>
+    </>
   );
 }

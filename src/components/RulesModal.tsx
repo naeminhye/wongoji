@@ -1,19 +1,25 @@
-import { useEffect, useRef } from "react";
-import { WONGOJI_RULES } from "../data/rules";
+import { useEffect, useRef, useState } from "react";
+import { PROOF_RULES, RULE_SECTIONS } from "../data/rules";
+import Icon from "./Icon";
+import ProofMark from "./ProofMark";
+import RuleStrip from "./RuleStrip";
 
 export interface RulesModalProps {
   open: boolean;
   onClose: () => void;
 }
 
+const PROOF_ID = "proof";
+const TABS = [...RULE_SECTIONS.map((s) => ({ id: s.id, label: s.label })), { id: PROOF_ID, label: "Ký hiệu sửa bài" }];
+
 /**
- * Modal "Quy tắc 원고지" (mục 4). Đóng bằng nút đóng, click overlay, hoặc Esc.
- * Không tự mở khi vào trang — chỉ mở khi người dùng bấm nút trên header.
- * Responsive: bottom-sheet gần full màn hình trên mobile, dialog căn giữa
- * trên desktop (xử lý qua class .wg-modal-* trong index.css).
+ * Bảng "Quy tắc 원고지": mỗi quy tắc đi kèm ví dụ vẽ trên ô giấy. Đóng bằng nút
+ * đóng, bấm ra ngoài, hoặc Esc. Chỉ mở khi người dùng bấm nút trên header, và
+ * nhớ mục đang xem trong lúc viết để mở lại là tra tiếp được ngay.
  */
 export default function RulesModal({ open, onClose }: RulesModalProps) {
   const closeBtnRef = useRef<HTMLButtonElement>(null);
+  const [tab, setTab] = useState(TABS[0].id);
 
   useEffect(() => {
     if (!open) return;
@@ -27,6 +33,8 @@ export default function RulesModal({ open, onClose }: RulesModalProps) {
 
   if (!open) return null;
 
+  const section = RULE_SECTIONS.find((s) => s.id === tab);
+
   return (
     <div
       className="no-print wg-modal-overlay"
@@ -35,25 +43,64 @@ export default function RulesModal({ open, onClose }: RulesModalProps) {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div role="dialog" aria-modal="true" aria-labelledby="wg-rules-title" className="wg-modal-dialog">
-        <div style={{ display: "flex", alignItems: "center", padding: "16px 18px", borderBottom: "1px solid var(--line)", gap: 10 }}>
-          <h2 id="wg-rules-title" style={{ margin: 0, fontSize: 18 }}>
-            Quy tắc 원고지
-          </h2>
-          <span style={{ fontSize: 13.5, color: "var(--dim)" }}>Cách trình bày 원고지 chuẩn TOPIK II</span>
-          <button ref={closeBtnRef} className="wg-btn" style={{ marginLeft: "auto", padding: "4px 10px" }} onClick={onClose} aria-label="Đóng">
-            ✕
+      <div role="dialog" aria-modal="true" aria-labelledby="wg-rules-title" className="wg-modal-dialog wide">
+        <div className="wg-modal-head">
+          <h2 id="wg-rules-title">Quy tắc 원고지</h2>
+          <button ref={closeBtnRef} className="wg-btn quiet icon" onClick={onClose} aria-label="Đóng">
+            <Icon name="close" />
           </button>
         </div>
+        <div className="wg-rules-tabs">
+          <div className="wg-segment" role="group" aria-label="Nhóm quy tắc">
+            {TABS.map((t) => (
+              <button key={t.id} aria-pressed={tab === t.id} onClick={() => setTab(t.id)}>
+                {t.label}
+              </button>
+            ))}
+          </div>
+        </div>
 
-        <dl style={{ margin: 0, padding: "14px 18px", overflowY: "auto", fontSize: 15, lineHeight: 1.65 }}>
-          {WONGOJI_RULES.map((r) => (
-            <div key={r.title} style={{ marginBottom: 14 }}>
-              <dt style={{ fontWeight: 600 }}>{r.title}</dt>
-              <dd style={{ margin: "3px 0 0", color: "var(--dim)" }}>{r.detail}</dd>
-            </div>
-          ))}
-        </dl>
+        {/* key: đổi mục thì cuộn về đầu */}
+        <div className="wg-modal-body" key={tab} tabIndex={0} role="region" aria-label={TABS.find((t) => t.id === tab)?.label}>
+          {section ? (
+            <>
+              <p className="wg-hint">Ô tô xanh là chỗ quy tắc đang nói tới, ô tô đỏ là chỗ viết sai.</p>
+              {section.rules.map((r) => (
+                <section key={r.ko} className="wg-rule">
+                  <div>
+                    <h3>{r.title}</h3>
+                    <p className="ko" lang="ko">
+                      {r.ko}
+                    </p>
+                    <p>{r.detail}</p>
+                    {r.note && <p className="note">{r.note}</p>}
+                  </div>
+                  <div className="wg-rule-examples">
+                    {r.examples.map((ex, i) => (
+                      <RuleStrip key={i} example={ex} />
+                    ))}
+                  </div>
+                </section>
+              ))}
+            </>
+          ) : (
+            <>
+              <p className="wg-hint">Các ký hiệu 교정부호 dùng để sửa bài viết tay. Hình đầu là bài kèm ký hiệu, hình sau là kết quả.</p>
+              {PROOF_RULES.map((r) => (
+                <section key={r.ko} className="wg-rule proof">
+                  <div>
+                    <h3>{r.title}</h3>
+                    <p className="ko" lang="ko">
+                      {r.ko}
+                    </p>
+                  </div>
+                  <ProofMark rows={r.before} ink={r.ink} insert={r.insert} label={`Trước khi sửa: ${r.before.join(" / ").replaceAll("||", " ").replaceAll("|", "")}`} />
+                  <ProofMark rows={r.after} label={`Sau khi sửa: ${r.after.join(" / ").replaceAll("||", " ").replaceAll("|", "")}`} />
+                </section>
+              ))}
+            </>
+          )}
+        </div>
       </div>
     </div>
   );

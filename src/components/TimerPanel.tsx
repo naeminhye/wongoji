@@ -1,34 +1,49 @@
-function fmt(s: number) {
-  const m = Math.floor(Math.max(s, 0) / 60);
-  const r = Math.max(s, 0) % 60;
-  return `${String(m).padStart(2, "0")}:${String(r).padStart(2, "0")}`;
-}
+import { useState } from "react";
+import { fmtClock, nowMs, secsLeft } from "../lib/time";
+import { useSecsLeft } from "../lib/useSecsLeft";
+import Icon from "./Icon";
 
 export interface TimerPanelProps {
-  secs: number;
-  running: boolean;
-  onToggle: () => void;
-  onReset: () => void;
+  totalSecs: number;
 }
 
-/** Đồng hồ đếm ngược theo thời gian gợi ý của từng câu — start/pause/reset. */
-export default function TimerPanel({ secs, running, onToggle, onReset }: TimerPanelProps) {
+/** Đồng hồ đếm ngược của Viết tự do — bắt đầu / tạm dừng / đặt lại. */
+export default function TimerPanel({ totalSecs }: TimerPanelProps) {
+  const [left, setLeft] = useState(totalSecs);
+  const [endsAt, setEndsAt] = useState<number | null>(null);
+  const ticking = useSecsLeft(endsAt, () => {
+    setEndsAt(null);
+    setLeft(0);
+  });
+  const secs = Math.min(ticking ?? left, left);
+
+  const toggle = () => {
+    if (endsAt !== null) {
+      setLeft(secsLeft(endsAt, nowMs()));
+      setEndsAt(null);
+    } else {
+      setEndsAt(nowMs() + left * 1000);
+    }
+  };
+
   return (
-    <section className="wg-panel">
-      <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between" }}>
-        <span style={{ fontSize: 14, color: "var(--dim)" }}>Thời gian còn lại</span>
-        <span style={{ fontSize: 28, fontWeight: 600, fontVariantNumeric: "tabular-nums", color: secs === 0 ? "var(--accent)" : "var(--text)" }}>
-          {fmt(secs)}
-        </span>
-      </div>
-      <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
-        <button className={`wg-btn ${running ? "on" : ""}`} style={{ flex: 1 }} onClick={onToggle}>
-          {running ? "Tạm dừng" : "Bắt đầu"}
-        </button>
-        <button className="wg-btn" style={{ flex: 1 }} onClick={onReset}>
-          Đặt lại
-        </button>
-      </div>
-    </section>
+    <div className="wg-timer">
+      <span className={`wg-clock ${secs === 0 ? "low" : ""}`}>{fmtClock(secs)}</span>
+      <button className="wg-btn" onClick={toggle} disabled={secs === 0}>
+        <Icon name={endsAt !== null ? "pause" : "play"} />
+        {endsAt !== null ? "Tạm dừng" : "Bấm giờ"}
+      </button>
+      <button
+        className="wg-btn quiet icon"
+        aria-label="Đặt lại"
+        title="Đặt lại"
+        onClick={() => {
+          setEndsAt(null);
+          setLeft(totalSecs);
+        }}
+      >
+        <Icon name="reset" />
+      </button>
+    </div>
   );
 }

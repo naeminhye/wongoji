@@ -13,11 +13,11 @@ export interface ConfirmDialogProps {
 
 /**
  * Modal xác nhận dùng chung — thay cho window.confirm() (native dialog chặn
- * toàn bộ JS và khó style/test). Dùng cho cảnh báo "đổi đề giữa chừng đang
- * viết dở" ở mục 5c.
+ * toàn bộ JS và khó style/test). Dùng khi xoá bài, nộp bài thi, bỏ dở bài thi.
  */
 export default function ConfirmDialog({ open, title, message, confirmLabel = "Xác nhận", cancelLabel = "Huỷ", danger, onConfirm, onCancel }: ConfirmDialogProps) {
   const confirmRef = useRef<HTMLButtonElement>(null);
+  const cancelRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -25,9 +25,10 @@ export default function ConfirmDialog({ open, title, message, confirmLabel = "X�
       if (e.key === "Escape") onCancel();
     };
     window.addEventListener("keydown", onKey);
-    confirmRef.current?.focus();
+    // việc không hoàn tác được: Enter lỡ tay phải rơi vào Huỷ
+    (danger ? cancelRef : confirmRef).current?.focus();
     return () => window.removeEventListener("keydown", onKey);
-  }, [open, onCancel]);
+  }, [open, danger, onCancel]);
 
   if (!open) return null;
 
@@ -47,10 +48,10 @@ export default function ConfirmDialog({ open, title, message, confirmLabel = "X�
           <p style={{ margin: "10px 0 0", fontSize: 15, color: "var(--dim)", lineHeight: 1.6 }}>{message}</p>
         </div>
         <div style={{ display: "flex", gap: 8, padding: "16px 20px 20px", justifyContent: "flex-end" }}>
-          <button className="wg-btn" onClick={onCancel}>
+          <button ref={cancelRef} className="wg-btn" onClick={onCancel}>
             {cancelLabel}
           </button>
-          <button ref={confirmRef} className={`wg-btn ${danger ? "danger" : "on"}`} onClick={onConfirm}>
+          <button ref={confirmRef} className={`wg-btn ${danger ? "danger solid" : "on"}`} onClick={onConfirm}>
             {confirmLabel}
           </button>
         </div>

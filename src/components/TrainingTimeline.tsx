@@ -1,101 +1,113 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { TRAINING_PRESETS, TRAINING_STAGES, splitStageSeconds, type StageKey } from "../data/trainingStages";
+import { fmtClock, nowMs, secsLeft } from "../lib/time";
+import { useSecsLeft } from "../lib/useSecsLeft";
+import Icon from "./Icon";
+import Popover from "./Popover";
 
 export interface TrainingTimelineProps {
   mode: "q53" | "q54";
-}
-
-function fmt(s: number) {
-  const m = Math.floor(Math.max(s, 0) / 60);
-  const r = Math.max(s, 0) % 60;
-  return `${String(m).padStart(2, "0")}:${String(r).padStart(2, "0")}`;
+  /** bắt đầu một bước → App mở đúng công cụ của bước đó ở bảng bên cạnh */
+  onStageStart: (stage: StageKey) => void;
+  onStageEnd: (message: string) => void;
 }
 
 /**
- * Đồng hồ nhiều chặng cho 🎯 Chế độ luyện — mỗi bước (lên ý tưởng/dàn ý/viết/
- * rà soát) có đồng hồ start/pause riêng, không ép buộc thứ tự hay khoá bài
- * viết khi hết giờ một chặng (chỉ mang tính gợi ý nhịp độ, không phải thi).
- * Component tự chứa state — App.tsx remount nó bằng `key` mỗi khi đổi
- * mode/đề bài để tự động reset về preset mặc định.
+ * Bốn bước của chế độ luyện, mỗi bước một đồng hồ. Bấm một bước để chạy, bấm
+ * lại để dừng; không ép thứ tự và không khoá bài khi hết giờ (chỉ gợi nhịp độ).
+ * App.tsx remount bằng `key` khi đổi câu/đề để về lại mốc mặc định.
  */
-export default function TrainingTimeline({ mode }: TrainingTimelineProps) {
+export default function TrainingTimeline({ mode, onStageStart, onStageEnd }: TrainingTimelineProps) {
   const presets = TRAINING_PRESETS[mode];
   const [presetIdx, setPresetIdx] = useState(0);
   const [secsByStage, setSecsByStage] = useState<Record<StageKey, number>>(() => splitStageSeconds(presets[0].totalSecs));
-  const [runningStage, setRunningStage] = useState<StageKey | null>(null);
+  const [running, setRunning] = useState<{ stage: StageKey; endsAt: number } | null>(null);
 
-  useEffect(() => {
-    if (!runningStage) return;
-    const id = setInterval(() => {
-      setSecsByStage((prev) => ({ ...prev, [runningStage]: Math.max(0, prev[runningStage] - 1) }));
-    }, 1000);
-    return () => clearInterval(id);
-  }, [runningStage]);
+  const ticking = useSecsLeft(running?.endsAt ?? null, () => {
+    if (!running) return;
+    setSecsByStage((prev) => ({ ...prev, [running.stage]: 0 }));
+    setRunning(null);
+    const i = TRAINING_STAGES.findIndex((s) => s.key === running.stage);
+    const next = TRAINING_STAGES[i + 1];
+    onStageEnd(`Hết giờ: ${TRAINING_STAGES[i].label}.${next ? ` Bước tiếp theo: ${next.label}.` : ""}`);
+  });
 
-  useEffect(() => {
-    if (runningStage && secsByStage[runningStage] === 0) setRunningStage(null);
-  }, [secsByStage, runningStage]);
+  const toggle = (stage: StageKey) => {
+    // chốt lại số giây của bước đang chạy trước khi dừng/chuyển
+    if (running) {
+      const left = secsLeft(running.endsAt, nowMs());
+      setSecsByStage((prev) => ({ ...prev, [running.stage]: left }));
+    }
+    if (running?.stage === stage) {
+      setRunning(null);
+      return;
+    }
+    setRunning({ stage, endsAt: nowMs() + secsByStage[stage] * 1000 });
+    onStageStart(stage);
+  };
 
   const applyPreset = (idx: number) => {
     setPresetIdx(idx);
-    setRunningStage(null);
+    setRunning(null);
     setSecsByStage(splitStageSeconds(presets[idx].totalSecs));
   };
 
-  return (
-    <section className="wg-panel">
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 10, gap: 8 }}>
-        <span style={{ fontSize: 14, color: "var(--dim)" }}>Quy trình luyện tập</span>
-        <div style={{ display: "flex", gap: 6 }}>
-          <select
-            className="wg-select"
-            value={presetIdx}
-            onChange={(e) => applyPreset(Number(e.target.value))}
-            style={{ fontSize: 12.5, padding: "4px 8px" }}
-            aria-label="Mốc thời gian luyện tập"
-          >
-            {presets.map((p, i) => (
-              <option key={p.label} value={i}>
-                {p.label}
-              </option>
-            ))}
-          </select>
-          <button className="wg-btn" style={{ fontSize: 12.5, padding: "4px 10px" }} onClick={() => applyPreset(presetIdx)}>
-            Đặt lại
-          </button>
-        </div>
-      </div>
+  const fullSecs = splitStageSeconds(presets[presetIdx].totalSecs);
 
-      <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+  return (
+    <div className="wg-stages">
+      <ol>
         {TRAINING_STAGES.map((s) => {
-          const secs = secsByStage[s.key];
-          const isRunning = runningStage === s.key;
-          const isDone = secs === 0;
+          const isRunning = running?.stage === s.key;
+          const secs = isRunning ? Math.min(ticking ?? secsByStage[s.key], secsByStage[s.key]) : secsByStage[s.key];
           return (
-            <div
-              key={s.key}
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: 8,
-                padding: "6px 8px",
-                borderRadius: "var(--radius-sm)",
-                background: isRunning ? "var(--bg)" : "transparent",
-              }}
-            >
-              <span style={{ flex: 1, fontSize: 13.5, color: isDone ? "var(--dim)" : "var(--text)" }}>{s.label}</span>
-              <span style={{ fontSize: 14, fontVariantNumeric: "tabular-nums", color: isDone ? "var(--accent)" : "var(--text)" }}>{fmt(secs)}</span>
+            <li key={s.key}>
               <button
-                className={`wg-btn ${isRunning ? "on" : ""}`}
-                style={{ padding: "4px 10px", fontSize: 12.5 }}
-                onClick={() => setRunningStage(isRunning ? null : s.key)}
+                className={`wg-stage ${isRunning ? "running" : ""}`}
+                aria-pressed={isRunning}
+                disabled={secs === 0}
+                title={secs === 0 ? "Đã hết giờ bước này" : isRunning ? "Bấm để tạm dừng" : "Bấm để tính giờ bước này"}
+                onClick={() => toggle(s.key)}
               >
-                {isRunning ? "Dừng" : "Bắt đầu"}
+                <Icon name={secs === 0 ? "check" : isRunning ? "pause" : "play"} />
+                <span className="wg-stage-label">{s.label}</span>
+                <span className="wg-stage-time">{secs === 0 ? "Xong" : fmtClock(secs)}</span>
+                <span className="wg-stage-bar" style={{ transform: `scaleX(${1 - secs / fullSecs[s.key]})` }} />
               </button>
-            </div>
+            </li>
           );
         })}
-      </div>
-    </section>
+      </ol>
+      <Popover label={`${presets[presetIdx].totalSecs / 60} phút`} icon="clock" title="Đổi tổng thời gian luyện">
+        {(close) => (
+          <>
+            {presets.map((p, i) => (
+              <button
+                key={p.label}
+                className="wg-menu-item"
+                aria-pressed={i === presetIdx}
+                onClick={() => {
+                  applyPreset(i);
+                  close();
+                }}
+              >
+                {p.label}
+                {i === presetIdx && <Icon name="check" />}
+              </button>
+            ))}
+            <button
+              className="wg-menu-item separated"
+              onClick={() => {
+                applyPreset(presetIdx);
+                close();
+              }}
+            >
+              Đặt lại đồng hồ
+              <Icon name="reset" />
+            </button>
+          </>
+        )}
+      </Popover>
+    </div>
   );
 }

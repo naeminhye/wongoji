@@ -8,6 +8,12 @@ importers:
 
   .:
     dependencies:
+      '@fontsource-variable/noto-sans-kr':
+        specifier: ^5.3.2
+        version: 5.3.2
+      '@fontsource/gowun-batang':
+        specifier: ^5.3.1
+        version: 5.3.1
       react:
         specifier: ^19.2.8
         version: 19.3.0
@@ -41,6 +47,12 @@ importers:
         version: 5.0.0(@types/node@24.13.4)(vite@8.3.0(@types/node@24.13.4))
 
 packages:
+
+  '@fontsource-variable/noto-sans-kr@5.3.2':
+    resolution: {integrity: sha512-WdxYhoZ76gVkTyqsRN+9nC+IkfVbeTRmg0lLkm+e7WW4h4bs2wKlRYb8nbbQqKCe+MMwQcYvNgI2vT7lVEsDcw==}
+
+  '@fontsource/gowun-batang@5.3.1':
+    resolution: {integrity: sha512-wJoZRD8fW2rexgqnwYx2dGHxc578LCtczcjjCkPrMD2+SjiyAbUIIDr3CGhINHf8PQc03H9+8o3wf8+pcskAbQ==}
 
   '@jridgewell/resolve-uri@3.1.2':
     resolution: {integrity: sha512-bRISgCIjP20/tbWSPWMEi54QVPRZExkuD9lJL+UIxUKtwVJA8wW1Trb1jMs1RFXo1CBTNZ/5hpC9QvmKWdopKw==}
@@ -597,6 +609,10 @@ packages:
     hasBin: true
 
 snapshots:
+
+  '@fontsource-variable/noto-sans-kr@5.3.2': {}
+
+  '@fontsource/gowun-batang@5.3.1': {}
 
   '@jridgewell/resolve-uri@3.1.2': {}
 

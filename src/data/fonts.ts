@@ -1,6 +1,6 @@
 /**
- * Font cho nội dung trang giấy 원고지 — nạp qua Google Fonts trong
- * index.html. Gowun Batang là mặc định (nét bút thư pháp nhẹ, dễ đọc khi
+ * Font cho nội dung trang giấy 원고지. Gowun Batang đi kèm app (nạp ở
+ * main.tsx), các font còn lại lấy từ Google Fonts (index.html). Gowun Batang là mặc định (nét bút thư pháp nhẹ, dễ đọc khi
  * luyện thi); các font còn lại người dùng có thể tự đổi qua dropdown trên
  * header, gồm cả vài font kiểu viết tay để luyện cho vui.
  */

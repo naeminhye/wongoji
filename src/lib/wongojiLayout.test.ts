@@ -161,10 +161,77 @@ describe("layoutWongoji — 말줄임표", () => {
     expect(textOf(L.cells.get(3))).toBe("…");
   });
 
+  it("...... (6 dấu chấm) là một 말줄임표, không phải hai", () => {
+    const cells = (text: string) => [...layoutWongoji(text, 20).cells.values()].map((c) => c.t).join("|");
+    expect(cells("가......나")).toBe("가|…|…|나");
+    expect(cells("가.......")).toBe("가|…|…|."); // dấu thứ 7 kết câu
+    expect(cells("가....")).toBe("가|…|…|."); // dấu thứ 4 kết câu
+    expect(layoutWongoji("가......나", 20).counted).toBe(layoutWongoji("가……나", 20).counted);
+  });
+
   it("dấu chấm sau …… viết riêng ở ô kế tiếp: 에|…|…|.|”", () => {
     const L = layoutWongoji('"오후에…….”', 20);
     const row = [1, 2, 3, 4, 5, 6, 7, 8].map((p) => textOf(L.cells.get(p)));
     expect(row).toEqual(["“", "오", "후", "에", "…", "…", ".", "”"]);
+  });
+});
+
+describe("layoutWongoji — hết ô ở cuối dòng", () => {
+  const rowsOf = (text: string, cols: number) => {
+    const L = layoutWongoji(text, cols);
+    return Array.from({ length: L.rowsUsed }, (_, r) =>
+      Array.from({ length: cols }, (_, c) => {
+        const cell = L.cells.get(r * cols + c);
+        return cell ? cell.t + (cell.side ? `»${cell.side}` : "") : "";
+      }).join("|"),
+    );
+  };
+
+  it("…… rơi vào ô cuối dòng chỉ chiếm 1 ô, dòng sau viết tiếp ngay", () => {
+    expect(rowsOf("가나……다", 4)).toEqual(["|가|나|…", "다|||"]);
+    expect(layoutWongoji("가나……다", 4).counted).toBe(4);
+    expect(rowsOf("가나…….", 4)).toEqual(["|가|나|…»."]);
+  });
+
+  it("số dư đúng 1 ô → phần dư ra lề, dấu câu theo sau cũng ra lề", () => {
+    expect(rowsOf("약 51,732,586명", 7)).toEqual(["|약||51|,7|32|,5»86", "명||||||"]);
+    expect(rowsOf("가나 365.", 5)).toEqual(["|가|나||36»5."]);
+  });
+
+  it("số dư từ 2 ô trở lên → chuyển cả số xuống đầu dòng sau, không thụt vào", () => {
+    expect(rowsOf("약 51,732,586명", 6)).toEqual(["|약||||", "51|,7|32|,5|86|명"]);
+  });
+
+  it("số vừa khít dòng thì giữ nguyên", () => {
+    expect(rowsOf("약 2026년", 5)).toEqual(["|약||20|26", "년||||"]);
+  });
+
+  it("từ Latin theo cùng quy tắc; số rời một ô không bị kéo ra lề", () => {
+    expect(rowsOf("가나 book은", 5)).toEqual(["|가|나||bo»ok", "은||||"]);
+    expect(rowsOf("가나 KOREA", 6)).toEqual(["|가|나|||", "K|O|R|E|A|"]);
+    expect(rowsOf("가나다 12명", 5)).toEqual(["|가|나|다|", "12|명|||"]);
+  });
+
+  it("cụm dài hơn cả dòng thì đành viết nối dòng, không mất chữ", () => {
+    const L = layoutWongoji("ABCDEFGHIJ", 4);
+    const all = [...L.cells.entries()].sort((a, b) => a[0] - b[0]).map(([, c]) => c.t + (c.side ?? ""));
+    expect(all.join("")).toBe("ABCDEFGHIJ");
+  });
+
+  it("con trỏ trước cụm bị chuyển dòng nằm ở đầu dòng mới, các mốc vẫn tăng dần", () => {
+    const L = layoutWongoji("약 51,732,586명", 6);
+    expect(L.caretMap.find((e) => e.src === 2)?.pos).toBe(6);
+    for (let i = 1; i < L.caretMap.length; i++) expect(L.caretMap[i].pos).toBeGreaterThanOrEqual(L.caretMap[i - 1].pos);
+  });
+
+  it("mọi chữ gõ vào đều hiện ra ở mọi số cột", () => {
+    const text = "2017년 GNP는 27,000$이고 book 51,732,586권……이다. MHz";
+    const want = "2017년GNP는27,000$이고book51,732,586권이다.MHz";
+    for (let cols = 3; cols <= 25; cols++) {
+      const L = layoutWongoji(text, cols);
+      const got = [...L.cells.entries()].sort((a, b) => a[0] - b[0]).map(([, c]) => c.t + (c.side ?? "")).join("").replaceAll("…", "");
+      expect(got).toBe(want);
+    }
   });
 });
 
@@ -243,7 +310,7 @@ describe("countWongoji — bộ đếm 자 tổng, ổn định bất kể cols 
   });
 });
 
-describe("layoutWongoji — nearestSrc / caretMap tồn tại và tăng dần", () => {
+describe("layoutWongoji — caretMap tồn tại và tăng dần", () => {
   it("caretMap các mốc src tăng dần hoặc bằng nhau", () => {
     const L = layoutWongoji("가나다.라마!바", 20);
     for (let i = 1; i < L.caretMap.length; i++) {
