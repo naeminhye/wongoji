@@ -24,6 +24,8 @@ src/
     storage.ts          # autosave + saved essays (localStorage), validated on load
     responsiveCols.ts   # picks column count/cell size based on available width
     pageRows.ts         # number of rows to render, shared by screen and print
+    sheetGrid.ts        # "Giấy của tôi": cell geometry over an uploaded image
+    sheetStore.ts, useSheets.ts   # uploaded sheets, kept in IndexedDB
     gutterMarks.ts      # gutter tick numbers — always multiples of 50
     time.ts             # clock formatting, time left until a deadline
     useSecsLeft.ts      # countdown hook built on time.ts
@@ -36,6 +38,8 @@ src/
   components/
     WongojiPaper.tsx        # responsive INTERACTIVE grid on screen
     PrintPaper.tsx          # PRINT grid — fixed cell size in mm
+    SheetPage.tsx           # one uploaded sheet + its cells, shared by screen and print
+    SheetsModal.tsx, SheetEditor.tsx, SheetGuides.tsx   # upload a sheet, line up its grid
     CellGlyph.tsx           # renders a single cell, shared by both grids
     CountMeter.tsx          # the single, stable 자 counter
     PromptPanel.tsx         # pick a sample prompt / enter your own (text + images)
@@ -47,6 +51,7 @@ src/
     TrainingTimeline.tsx, TestTimerPanel.tsx, TimerPanel.tsx, TestResultCard.tsx
     EssaysModal.tsx         # saved essays: read, reopen, delete
     LookSettings.tsx        # font, cell style, colors, theme, raw input
+    Switch.tsx              # on/off row used in settings and the sheet editor
     Icon.tsx                # inline SVG icon set for buttons
     RuleStrip.tsx, ProofMark.tsx   # drawings inside the rules modal
     Popover.tsx, RulesModal.tsx, ConfirmDialog.tsx
@@ -119,7 +124,8 @@ needed. For a quick Vietnamese translation, the user types it into the note
 field themselves (not machine translation).
 
 `WongojiPrompt.imageDataUrls` is an **array**, not a single image.
-`PromptPanel.tsx` has 2 sources: **"Đề mẫu"** (the default; one click on a prompt
+`PromptPanel.tsx` has 2 sources: **"Đề mẫu"** (currently hidden: set
+`SAMPLES_ENABLED` in `data/prompts.ts` to bring it back; one click on a prompt
 starts it, with diacritic-insensitive search and a random pick that prefers
 prompts not written yet) and **"Đề của bạn"**, a single form that takes text AND
 images together (file picker, drag-and-drop, or paste). Text is always shown

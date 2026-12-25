@@ -19,6 +19,12 @@ export interface WongojiPrompt {
   imageDataUrls?: string[];
 }
 
+/**
+ * Đang ẩn kho đề mẫu trên giao diện vì chưa có kho đề chính thức. Dữ liệu bên
+ * dưới giữ nguyên; đổi thành true là tab "Đề mẫu" và nút lấy ngẫu nhiên trở lại.
+ */
+export const SAMPLES_ENABLED: boolean = false;
+
 export const SAMPLE_PROMPTS: Record<"q53" | "q54", WongojiPrompt[]> = {
   q53: [
     {

@@ -6,7 +6,10 @@ import { gutterMarkAt } from "../lib/gutterMarks";
 import { computeRows } from "../lib/pageRows";
 import type { CellStyle } from "../data/cellStyle";
 import { type ColorId, resolveColor } from "../data/inkColors";
+import { cellRect, cellsPerSheet, sheetCount } from "../lib/sheetGrid";
+import type { Sheet } from "../lib/useSheets";
 import CellGlyph from "./CellGlyph";
+import SheetPage from "./SheetPage";
 
 /** Đường kẻ đậm NGANG cứ mỗi N dòng — khác nhịp với đường kẻ đậm dọc (bó 5
  * cột, xem groupSizeForCols): bó dòng dùng 4 để khối ô ngắn hơn theo chiều
@@ -17,6 +20,12 @@ const ROW_GROUP_SIZE = 4;
  * cuối dòng) rồi mới tới số 50, 100, 150… */
 const GUTTER_WIDTH = 24;
 const GUTTER_GAP = 13;
+
+/** "Giấy của tôi": ô nhỏ hơn mức này thì không đọc được chữ, nên trên màn hình
+ * hẹp giữ nguyên cỡ và cho cuộn ngang. */
+const MIN_SHEET_CELL = 20;
+/** khoảng cách giữa các tờ khi bài dài hơn một tờ */
+const SHEET_GAP = 14;
 
 /** Yêu cầu bôi chọn một đoạn từ bên ngoài (bảng Rà soát). `id` đổi mỗi lần bấm
  * để bấm lại đúng chỗ cũ vẫn có tác dụng. */
@@ -38,9 +47,15 @@ export interface WongojiPaperProps {
   maxCells?: number;
   /** CSS font-family đầy đủ (đã kèm fallback) — xem data/fonts.ts */
   fontFamily: string;
+  /** hệ số bù cỡ của font — xem data/fonts.ts */
+  fontScale: number;
   /** "topik" (mặc định, liền dòng) hay "plain" (mỗi dòng tách rời, chừa
    * khoảng trống ghi chú) — xem data/cellStyle.ts */
   cellStyle: CellStyle;
+  /** có thì viết lên ảnh nền này: số cột, số ô theo ảnh, bỏ qua minCells/maxCells */
+  sheet?: Sheet;
+  /** vẽ viền ô đè lên ảnh nền để kiểm tra độ khớp (chỉ trên màn hình) */
+  sheetGuides?: boolean;
   /** màu đường kẻ — xem data/inkColors.ts */
   lineColorId: ColorId;
   /** màu chữ */
@@ -70,7 +85,10 @@ export default function WongojiPaper({
   minCells,
   maxCells,
   fontFamily,
+  fontScale,
   cellStyle,
+  sheet,
+  sheetGuides,
   lineColorId,
   inkColorId,
   disabled,
@@ -85,6 +103,7 @@ export default function WongojiPaper({
   const [sel, setSel] = useState({ from: 0, to: 0, head: 0 });
   const [focused, setFocused] = useState(false);
   const [fit, setFit] = useState({ cols: 20, cellSize: 38 });
+  const [avail, setAvail] = useState(0);
 
   const taRef = useRef<HTMLTextAreaElement>(null);
   /** đầu cố định khi kéo chuột để bôi chọn */
@@ -94,7 +113,7 @@ export default function WongojiPaper({
   /** đo đúng độ rộng khả dụng của lưới (không tính padding riêng của .paper) */
   const gridRef = useRef<HTMLDivElement>(null);
 
-  const cols = fit.cols;
+  const cols = sheet?.grid.cols ?? fit.cols;
   const cell = fit.cellSize;
   const groupSize = groupSizeForCols(cols);
 
@@ -125,6 +144,7 @@ export default function WongojiPaper({
     const measure = () => {
       const w = el.clientWidth;
       setFit(computeCols(w));
+      setAvail(w);
     };
     measure();
     const ro = new ResizeObserver(measure);
@@ -231,6 +251,57 @@ export default function WongojiPaper({
   const caretRow = Math.floor(caretPos / cols);
   // cao mỗi dòng = ô + viền dưới 1px; kiểu "Thông thường" thêm viền trên + khoảng ghi chú
   const caretTop = 1 + caretRow * (isPlain ? cell + 2 + rowGap : cell + 1);
+  let caretBox = { left: (caretPos % cols) * cell, top: caretTop, width: cell, height: cell };
+
+  // "Giấy của tôi": cùng con trỏ, vùng chọn và ô nhập, chỉ khác chỗ đặt ô
+  const sheetWidth = sheet ? Math.max(avail, (MIN_SHEET_CELL * cols) / sheet.grid.w) : 0;
+  // tính cả ô con trỏ, để viết kín tờ này là thấy ngay tờ sau
+  const pages = sheet ? sheetCount(sheet.grid, Math.max(L.endPos, caretPos) + 1) : 0;
+  if (sheet) {
+    const perPage = cellsPerSheet(sheet.grid);
+    const page = Math.floor(caretPos / perPage);
+    const sheetHeight = (sheetWidth * sheet.height) / sheet.width;
+    const box = cellRect(sheet.grid, caretRow - page * sheet.grid.rows, caretPos % cols);
+    caretBox = {
+      left: box.x * sheetWidth,
+      top: page * (sheetHeight + SHEET_GAP) + box.y * sheetHeight,
+      width: box.w * sheetWidth,
+      height: box.h * sheetHeight,
+    };
+  }
+
+  const renderCaret = (pos: number, size: number) =>
+    focused &&
+    !disabled &&
+    caretPos === pos && (
+      <span className="wg-caret" style={{ position: "absolute", left: 1, top: "14%", height: "72%", width: Math.max(1.5, size * 0.05), background: "var(--accent)" }} />
+    );
+
+  /* Ô nhập ẩn, đi theo con trỏ — IME gõ ngay trên trang giấy. Cỡ chữ
+     16px để iOS không tự phóng to trang khi chạm vào. */
+  const input = (
+    <textarea
+      ref={taRef}
+      className="wg-paper-input"
+      value={text}
+      disabled={disabled}
+      readOnly={readOnly}
+      onChange={(e) => {
+        goalCol.current = null;
+        onChange(e.target.value);
+        syncSel();
+      }}
+      onKeyDown={onKeyDown}
+      onSelect={syncSel}
+      onFocus={() => setFocused(true)}
+      onBlur={() => setFocused(false)}
+      spellCheck={false}
+      autoCapitalize="off"
+      autoCorrect="off"
+      aria-label="Ô nhập 원고지"
+      style={caretBox}
+    />
+  );
 
   return (
     <div
@@ -263,7 +334,16 @@ export default function WongojiPaper({
             VÀO trong viền — trông như ô cuối cùng bị kéo dài, không vuông.
             Lưới thật (có viền) vì vậy là một div con, rộng ĐÚNG BẰNG
             cols*cell, không hơn không kém. */}
-        <div ref={gridRef} style={{ flex: "1 1 auto", minWidth: 0 }}>
+        <div ref={gridRef} style={{ flex: "1 1 auto", minWidth: 0, overflowX: sheet ? "auto" : undefined }}>
+          {sheet ? (
+            <div style={{ position: "relative", width: sheetWidth, fontFamily, color: "var(--ink)", display: "grid", gap: SHEET_GAP }}>
+              {avail > 0 &&
+                Array.from({ length: pages }, (_, i) => (
+                  <SheetPage key={i} sheet={sheet} page={i} layout={L} width={sheetWidth} unit="px" fontScale={fontScale} selected={selected} guides={sheetGuides} renderExtra={renderCaret} />
+                ))}
+              {input}
+            </div>
+          ) : (
           <div
             style={{
               position: "relative",
@@ -327,7 +407,7 @@ export default function WongojiPaper({
                         height: cell,
                       }}
                     >
-                      <CellGlyph cell={cl} fontSize={cell * glyphScale(cl)} sideFontSize={cell * 0.5} />
+                      <CellGlyph cell={cl} fontSize={cell * fontScale * glyphScale(cl)} sideFontSize={cell * fontScale * 0.5} />
                       {isCaret && (
                         <span
                           className="wg-caret"
@@ -341,30 +421,9 @@ export default function WongojiPaper({
               );
             })}
 
-            {/* Ô nhập ẩn, đi theo con trỏ — IME gõ ngay trên trang giấy. Cỡ chữ
-                16px để iOS không tự phóng to trang khi chạm vào. */}
-            <textarea
-              ref={taRef}
-              className="wg-paper-input"
-              value={text}
-              disabled={disabled}
-              readOnly={readOnly}
-              onChange={(e) => {
-                goalCol.current = null;
-                onChange(e.target.value);
-                syncSel();
-              }}
-              onKeyDown={onKeyDown}
-              onSelect={syncSel}
-              onFocus={() => setFocused(true)}
-              onBlur={() => setFocused(false)}
-              spellCheck={false}
-              autoCapitalize="off"
-              autoCorrect="off"
-              aria-label="Ô nhập 원고지"
-              style={{ left: (caretPos % cols) * cell, top: caretTop, width: cell, height: cell }}
-            />
+            {input}
           </div>
+          )}
         </div>
 
         {/* gutter: số ô tích luỹ — luôn hiện đúng bội số 50 (50, 100, 150...)
@@ -387,6 +446,7 @@ export default function WongojiPaper({
             y như cũ. Kiểu "Thông thường" (isPlain) còn có thêm marginBottom
             (rowGap) và borderTop ở MỌI dòng (không chỉ dòng đầu) — gutter
             phải mượn đúng y hệt để 2 cột luôn cao bằng nhau từng dòng một. */}
+        {!sheet && (
         <div aria-hidden="true" style={{ marginLeft: GUTTER_GAP, width: GUTTER_WIDTH, flexShrink: 0, display: "flex", flexDirection: "column" }}>
           {Array.from({ length: rows }, (_, r) => {
             const mark = gutterMarkAt(r, cols);
@@ -411,6 +471,7 @@ export default function WongojiPaper({
             );
           })}
         </div>
+        )}
       </div>
 
       {disabled && lockedMessage && (

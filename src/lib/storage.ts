@@ -25,7 +25,7 @@ export interface Workspace {
   draft: Record<Mode, string>;
   prompt: Record<"q53" | "q54", WongojiPrompt | null>;
   test: TestState;
-  look: { fontId: string; cellStyle: string; lineColorId: string; inkColorId: string; showRaw: boolean };
+  look: { fontId: string; cellStyle: string; sheetId: string; sheetGuides: boolean; printPrompt: boolean; lineColorId: string; inkColorId: string; showRaw: boolean };
 }
 
 export interface SavedEssay {
@@ -97,7 +97,7 @@ export function emptyWorkspace(): Workspace {
     draft: { q53: "", q54: "", free: "" },
     prompt: { q53: null, q54: null },
     test: IDLE_TEST,
-    look: { fontId: "", cellStyle: "", lineColorId: "", inkColorId: "", showRaw: false },
+    look: { fontId: "", cellStyle: "", sheetId: "", sheetGuides: false, printPrompt: true, lineColorId: "", inkColorId: "", showRaw: false },
   };
 }
 
@@ -120,6 +120,9 @@ export function loadWorkspace(kv: KV): Workspace {
     look: {
       fontId: str(look.fontId),
       cellStyle: str(look.cellStyle),
+      sheetId: str(look.sheetId),
+      sheetGuides: look.sheetGuides === true,
+      printPrompt: look.printPrompt !== false, // bản lưu cũ chưa có mục này: vẫn in kèm đề như trước
       lineColorId: str(look.lineColorId),
       inkColorId: str(look.inkColorId),
       showRaw: look.showRaw === true,

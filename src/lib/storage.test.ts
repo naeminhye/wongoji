@@ -58,3 +58,11 @@ describe("essays", () => {
     expect(addEssay(t, essay({ id: "b", text: "가나다" })).map((e) => e.id)).toEqual(["b", "a"]);
   });
 });
+
+describe("in kèm đề bài", () => {
+  const load = (look: unknown) => loadWorkspace({ getItem: () => JSON.stringify({ look }), setItem: () => {} }).look.printPrompt;
+  it("bản lưu cũ chưa có mục này thì vẫn in kèm đề; đã tắt thì giữ tắt", () => {
+    expect(load({})).toBe(true);
+    expect(load({ printPrompt: false })).toBe(false);
+  });
+});

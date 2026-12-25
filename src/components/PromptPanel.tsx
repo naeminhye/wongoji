@@ -1,5 +1,5 @@
 import { useRef, useState, type ClipboardEvent } from "react";
-import { DEFAULT_PROMPT_TITLE, type WongojiPrompt } from "../data/prompts";
+import { DEFAULT_PROMPT_TITLE, SAMPLES_ENABLED, type WongojiPrompt } from "../data/prompts";
 import Icon from "./Icon";
 
 export interface PromptPanelProps {
@@ -35,13 +35,13 @@ const fold = (s: string) =>
 const isCustom = (p: WongojiPrompt | null) => p !== null && p.id.startsWith("custom-");
 
 /**
- * Chọn đề. "Đề mẫu" là mặc định: bấm một đề là dùng ngay. "Đề của bạn" nhận cả
+ * Chọn đề. "Đề mẫu" (chỉ khi SAMPLES_ENABLED) là mặc định: bấm một đề là dùng ngay. "Đề của bạn" nhận cả
  * chữ lẫn nhiều ảnh cùng lúc (chọn tệp, kéo-thả, dán); nếu đang dùng đề tự nhập
  * thì form mở sẵn nội dung đó để sửa, và sửa đề không đụng tới bài đang viết.
  */
 export default function PromptPanel({ samples, active, writtenIds, onActivate, onRandom, onCancel }: PromptPanelProps) {
   const editing = isCustom(active) ? active : null;
-  const [tab, setTab] = useState<Tab>(editing ? "input" : "sample");
+  const [tab, setTab] = useState<Tab>(editing || !SAMPLES_ENABLED ? "input" : "sample");
   const [query, setQuery] = useState("");
 
   const [title, setTitle] = useState(editing && editing.title !== DEFAULT_PROMPT_TITLE ? editing.title : "");
@@ -82,14 +82,18 @@ export default function PromptPanel({ samples, active, writtenIds, onActivate, o
   return (
     <div>
       <div className="wg-picker-head">
-        <div className="wg-segment" role="group" aria-label="Nguồn đề">
-          <button aria-pressed={tab === "sample"} onClick={() => setTab("sample")}>
-            Đề mẫu
-          </button>
-          <button aria-pressed={tab === "input"} onClick={() => setTab("input")}>
-            Đề của bạn
-          </button>
-        </div>
+        {SAMPLES_ENABLED ? (
+          <div className="wg-segment" role="group" aria-label="Nguồn đề">
+            <button aria-pressed={tab === "sample"} onClick={() => setTab("sample")}>
+              Đề mẫu
+            </button>
+            <button aria-pressed={tab === "input"} onClick={() => setTab("input")}>
+              Đề của bạn
+            </button>
+          </div>
+        ) : (
+          <h2>{editing ? "Sửa đề" : "Nhập đề của bạn"}</h2>
+        )}
         {onCancel && (
           <button className="wg-btn small quiet" onClick={onCancel}>
             Giữ đề cũ
@@ -125,7 +129,7 @@ export default function PromptPanel({ samples, active, writtenIds, onActivate, o
       ) : (
         <div className="wg-custom" onPaste={onPaste}>
           <input className="wg-input" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Tiêu đề (không bắt buộc)" aria-label="Tiêu đề" />
-          <textarea className="wg-input" value={body} onChange={(e) => setBody(e.target.value)} placeholder="Dán hoặc gõ đề tiếng Hàn. Có thể bỏ trống nếu dùng ảnh." aria-label="Nội dung đề" rows={6} />
+          <textarea id="wg-prompt-body" className="wg-input" value={body} onChange={(e) => setBody(e.target.value)} placeholder="Dán hoặc gõ đề tiếng Hàn. Có thể bỏ trống nếu dùng ảnh." aria-label="Nội dung đề" rows={6} />
 
           {images.length > 0 && (
             <div className="wg-thumbs">

@@ -1,9 +1,10 @@
 /**
  * Kiểu ô của trang giấy — "Chuẩn TOPIK" (mặc định, giữ nguyên hành vi cũ) vs
  * "Thông thường" (mỗi dòng tách rời, chừa khoảng trống ở giữa để ghi chú/sửa
- * bài — tham khảo mẫu giấy luyện viết phổ thông, không phải 원고지 thi thật).
+ * bài — tham khảo mẫu giấy luyện viết phổ thông, không phải 원고지 thi thật) vs
+ * "Giấy của tôi" (viết thẳng lên ảnh người dùng tải lên — xem lib/sheetGrid.ts).
  */
-export type CellStyle = "topik" | "plain";
+export type CellStyle = "topik" | "plain" | "sheet";
 
 export interface CellStyleOption {
   id: CellStyle;
@@ -21,6 +22,11 @@ export const CELL_STYLE_OPTIONS: CellStyleOption[] = [
     id: "plain",
     label: "Thông thường",
     desc: "Mỗi dòng tách rời nhau, chừa khoảng trống ở giữa để ghi chú hoặc sửa bài nếu cần.",
+  },
+  {
+    id: "sheet",
+    label: "Giấy của tôi",
+    desc: "Viết thẳng lên ảnh tờ giấy bạn tải lên. Màu đường kẻ lấy theo ảnh.",
   },
 ];
 
