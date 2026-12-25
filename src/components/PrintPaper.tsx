@@ -4,7 +4,10 @@ import { gutterMarkAt } from "../lib/gutterMarks";
 import { computeRows } from "../lib/pageRows";
 import type { CellStyle } from "../data/cellStyle";
 import { type ColorId, resolveColor } from "../data/inkColors";
+import { sheetCount } from "../lib/sheetGrid";
+import type { Sheet } from "../lib/useSheets";
 import CellGlyph from "./CellGlyph";
+import SheetPage from "./SheetPage";
 
 /** Số ô/dòng khi in — cố định 25 (khớp mốc tối đa của lưới responsive trên
  * màn hình, xem COL_STEPS trong responsiveCols.ts), KHÔNG theo cols đang
@@ -26,11 +29,17 @@ const PRINT_GRID_WIDTH_MM = 160;
 /** Cỡ 1 ô khi in (mm) — cùng giá trị cho width & height nên luôn vuông. */
 const PRINT_CELL_MM = PRINT_GRID_WIDTH_MM / PRINT_COLS;
 
+/** Vùng in được của A4 (mm) sau khi trừ @page margin 12mm, chừa vài mm cho chắc
+ * để một tờ "Giấy của tôi" không tràn sang trang sau. */
+const PRINT_SHEET_MAX = { w: 184, h: 268 };
+
 export interface PrintPaperProps {
   /** truyền "" để in giấy trống (chỉ khung ô, không chữ) */
   text: string;
   /** CSS font-family đầy đủ (đã kèm fallback) — xem data/fonts.ts */
   fontFamily: string;
+  /** hệ số bù cỡ của font — xem data/fonts.ts */
+  fontScale: number;
   /** số ô tối thiểu hiển thị khi trang còn trống — TRUYỀN TỪ cfg.minCells
    * của mode đang in (câu 53/54/Viết tự do), giống hệt WongojiPaper, để bản
    * in ra đúng khổ trang của câu đang làm thay vì một hằng số chung chung. */
@@ -45,6 +54,8 @@ export interface PrintPaperProps {
   lineColorId: ColorId;
   /** màu chữ */
   inkColorId: ColorId;
+  /** có thì in lên ảnh nền này thay cho lưới mm */
+  sheet?: Sheet;
 }
 
 /**
@@ -61,8 +72,8 @@ export interface PrintPaperProps {
  * dòng trống thừa không cần thiết, có khi tràn sang cả trang in thứ 2 gần
  * như trống dù nội dung đã đủ vừa 1 trang.
  */
-export default function PrintPaper({ text, fontFamily, minCells, maxCells, cellStyle, lineColorId, inkColorId }: PrintPaperProps) {
-  const L = layoutWongoji(text, PRINT_COLS);
+export default function PrintPaper({ text, fontFamily, fontScale, minCells, maxCells, cellStyle, lineColorId, inkColorId, sheet }: PrintPaperProps) {
+  const L = layoutWongoji(text, sheet?.grid.cols ?? PRINT_COLS);
   const rows = computeRows({ cols: PRINT_COLS, endPos: L.endPos, minCells, maxCells });
 
   const isPlain = cellStyle === "plain";
@@ -71,6 +82,19 @@ export default function PrintPaper({ text, fontFamily, minCells, maxCells, cellS
   // khoảng trống ghi chú giữa các dòng (chỉ kiểu "Thông thường") — tỉ lệ theo
   // PRINT_CELL_MM, cùng công thức với WongojiPaper (đổi đơn vị px→mm).
   const rowGapMm = isPlain ? PRINT_CELL_MM * 0.55 : 0;
+
+  if (sheet) {
+    const width = Math.min(PRINT_SHEET_MAX.w, (PRINT_SHEET_MAX.h * sheet.width) / sheet.height);
+    return (
+      <div className="print-only">
+        <div style={{ fontFamily, color: inkColor.bold }}>
+          {Array.from({ length: sheetCount(sheet.grid, L.endPos) }, (_, i) => (
+            <SheetPage key={i} sheet={sheet} page={i} layout={L} width={width} unit="mm" fontScale={fontScale} />
+          ))}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="print-only">
@@ -97,6 +121,7 @@ export default function PrintPaper({ text, fontFamily, minCells, maxCells, cellS
                 key={r}
                 style={{
                   display: "flex",
+                  breakInside: "avoid", // không để viền trên nằm lại trang trước còn chữ sang trang sau
                   marginBottom: isPlain ? `${rowGapMm}mm` : undefined,
                   borderBottom: `0.2mm solid ${isPlain || isRowGroupMark ? lineColor.bold : lineColor.soft}`,
                   borderTop: isPlain || r === 0 ? `0.3mm solid ${lineColor.bold}` : undefined,
@@ -124,7 +149,7 @@ export default function PrintPaper({ text, fontFamily, minCells, maxCells, cellS
                       lineHeight: 1,
                     }}
                   >
-                    <CellGlyph cell={cl} fontSize={`${PRINT_CELL_MM * glyphScale(cl)}mm`} />
+                    <CellGlyph cell={cl} fontSize={`${PRINT_CELL_MM * fontScale * glyphScale(cl)}mm`} sideFontSize={`${PRINT_CELL_MM * fontScale * 0.5}mm`} />
                   </div>
                 );
               })}
@@ -156,6 +181,7 @@ export default function PrintPaper({ text, fontFamily, minCells, maxCells, cellS
               <div
                 key={r}
                 style={{
+                  breakInside: "avoid",
                   height: `${PRINT_CELL_MM}mm`,
                   boxSizing: "content-box",
                   position: "relative",

@@ -1,6 +1,6 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { MODES, SAMPLE_PROMPTS, type WongojiPrompt } from "./data/prompts";
-import { DEFAULT_FONT_ID, FONT_OPTIONS, resolveFontFamily } from "./data/fonts";
+import { MODES, SAMPLES_ENABLED, SAMPLE_PROMPTS, type WongojiPrompt } from "./data/prompts";
+import { DEFAULT_FONT_ID, FONT_OPTIONS, resolveFont } from "./data/fonts";
 import { CELL_STYLE_OPTIONS, DEFAULT_CELL_STYLE } from "./data/cellStyle";
 import { COLOR_OPTIONS, DEFAULT_INK_COLOR, DEFAULT_LINE_COLOR } from "./data/inkColors";
 import type { StageKey } from "./data/trainingStages";
@@ -20,6 +20,7 @@ import {
   type TestState,
   type Workspace,
 } from "./lib/storage";
+import { useSheets, type Sheet } from "./lib/useSheets";
 import { secsLeft } from "./lib/time";
 import { countWongoji, type WongojiLayout } from "./lib/wongojiLayout";
 import ActivePromptCard from "./components/ActivePromptCard";
@@ -37,7 +38,9 @@ import PrintPaper from "./components/PrintPaper";
 import PromptPanel from "./components/PromptPanel";
 import ReviewPanel from "./components/ReviewPanel";
 import RulesModal from "./components/RulesModal";
+import SheetsModal from "./components/SheetsModal";
 import SideSplitter from "./components/SideSplitter";
+import Switch from "./components/Switch";
 import TestResultCard from "./components/TestResultCard";
 import TestTimerPanel from "./components/TestTimerPanel";
 import TimerPanel from "./components/TimerPanel";
@@ -78,6 +81,9 @@ function resolveLook(saved: Workspace["look"]): Look {
   return {
     fontId: FONT_OPTIONS.find((f) => f.id === saved.fontId)?.id ?? DEFAULT_FONT_ID,
     cellStyle: CELL_STYLE_OPTIONS.find((o) => o.id === saved.cellStyle)?.id ?? DEFAULT_CELL_STYLE,
+    sheetId: saved.sheetId,
+    sheetGuides: saved.sheetGuides,
+    printPrompt: saved.printPrompt,
     lineColorId: COLOR_OPTIONS.find((c) => c.id === saved.lineColorId)?.id ?? DEFAULT_LINE_COLOR,
     inkColorId: COLOR_OPTIONS.find((c) => c.id === saved.inkColorId)?.id ?? DEFAULT_INK_COLOR,
     showRaw: saved.showRaw,
@@ -100,6 +106,10 @@ export default function App() {
   const [picking, setPicking] = useState(false);
   const [rulesOpen, setRulesOpen] = useState(false);
   const [essaysOpen, setEssaysOpen] = useState(false);
+  /** null = đóng; `align` = mở thẳng màn hình căn ô của tờ đó */
+  const [sheetsModal, setSheetsModal] = useState<{ align?: Sheet } | null>(null);
+  const { sheets, save: saveSheet, setPrintPrompt: setSheetPrintPrompt, remove: removeSheet } = useSheets();
+  const closeSheets = useCallback(() => setSheetsModal(null), []);
   const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
   const [toast, setToast] = useState<{ id: number; message: string } | null>(null);
   const [saveResult, setSaveResult] = useState<SaveResult>("ok");
@@ -117,7 +127,10 @@ export default function App() {
   const isTest = mode !== "free" && practiceMode === "test";
   const testRunning = isTest && test.status === "running";
   const testDone = isTest && test.status === "done";
-  const needsPrompt = cfg.requiresPrompt && !prompt;
+  // tờ đã chọn không còn (bị xoá, trình duyệt dọn bộ nhớ) → lưới chuẩn
+  const activeSheet = look.cellStyle === "sheet" ? sheets.find((s) => s.id === look.sheetId) : undefined;
+  // giấy tự tải lên thường có sẵn đề trong ảnh, không bắt nhập lại
+  const needsPrompt = cfg.requiresPrompt && !prompt && !activeSheet;
 
   const setText = (t: string) => setTextByMode((prev) => ({ ...prev, [mode]: t }));
   const notify = useCallback((message: string) => setToast({ id: Date.now(), message }), []);
@@ -265,6 +278,16 @@ export default function App() {
     );
   };
 
+  /** Đưa người học tới form nhập đề — trên điện thoại nó nằm ngoài màn hình. */
+  const goToPromptForm = () => {
+    setSideTab("prompt");
+    requestAnimationFrame(() => {
+      const field = document.getElementById("wg-prompt-body");
+      field?.focus({ preventScroll: true });
+      field?.scrollIntoView({ block: "center" });
+    });
+  };
+
   const writtenIds = useMemo(() => new Set(essays.flatMap((e) => (e.prompt ? [e.prompt.id] : []))), [essays]);
   const activateRandom = () => {
     if (mode === "free") return;
@@ -365,13 +388,23 @@ export default function App() {
   const tabs: SideTab[] =
     mode === "free" ? ["draft", "review"] : !isTest ? ["prompt", "draft", "phrases", "review"] : testDone ? ["prompt", "review"] : ["prompt"];
   const tab = tabs.includes(sideTab) ? sideTab : tabs[0];
+  const font = resolveFont(look.fontId);
   const paperLook = {
-    fontFamily: resolveFontFamily(look.fontId),
+    fontFamily: font.family,
+    fontScale: font.scale,
     cellStyle: look.cellStyle,
+    sheet: activeSheet,
     lineColorId: look.lineColorId,
     inkColorId: look.inkColorId,
     minCells: cfg.minCells,
     maxCells: cfg.maxCells,
+  };
+
+  // có tờ giấy đã in sẵn đề, có tờ chỉ có ô trống → mỗi tờ nhớ lựa chọn riêng
+  const printPrompt = activeSheet ? activeSheet.printPrompt === true : look.printPrompt;
+  const changePrintPrompt = (on: boolean) => {
+    if (!activeSheet) setLook((prev) => ({ ...prev, printPrompt: on }));
+    else setSheetPrintPrompt(activeSheet, on).catch(() => notify("Lựa chọn này chỉ dùng được cho lần mở này, vì trình duyệt không cho lưu."));
   };
 
   return (
@@ -420,11 +453,37 @@ export default function App() {
                   >
                     In giấy trống
                   </button>
+                  {prompt && (
+                    <div className="wg-menu-option">
+                      <Switch
+                        label="In kèm đề bài"
+                        hint={activeSheet ? "Tắt nếu giấy của bạn đã có sẵn đề." : "Đề nằm phía trên bài viết."}
+                        checked={printPrompt}
+                        onChange={changePrintPrompt}
+                      />
+                    </div>
+                  )}
                 </>
               )}
             </Popover>
             <Popover label="Hiển thị" icon="sliders">
-              {() => <LookSettings look={look} theme={theme} onLook={(patch) => setLook((prev) => ({ ...prev, ...patch }))} onTheme={setTheme} />}
+              {(close) => (
+                <LookSettings
+                  look={look}
+                  theme={theme}
+                  sheets={sheets}
+                  onManageSheets={() => {
+                    close();
+                    setSheetsModal({});
+                  }}
+                  onAlignSheet={(align) => {
+                    close();
+                    setSheetsModal({ align });
+                  }}
+                  onLook={(patch) => setLook((prev) => ({ ...prev, ...patch }))}
+                  onTheme={setTheme}
+                />
+              )}
             </Popover>
           </div>
         </header>
@@ -525,10 +584,11 @@ export default function App() {
               text={text}
               onChange={setText}
               {...paperLook}
+              sheetGuides={look.sheetGuides}
               disabled={needsPrompt || (isTest && test.status === "idle")}
               readOnly={testDone}
-              lockedMessage={needsPrompt ? "Chọn một đề để bắt đầu viết." : `Đồng hồ chạy liên tục ${cfg.timer / 60} phút và không tạm dừng được, như khi thi thật.`}
-              lockedAction={needsPrompt ? { label: "Lấy đề ngẫu nhiên", onClick: activateRandom } : { label: "Bắt đầu làm bài", onClick: startTest }}
+              lockedMessage={needsPrompt ? SAMPLES_ENABLED ? "Chọn một đề để bắt đầu viết." : "Nhập đề để bắt đầu viết, bằng chữ hoặc bằng ảnh." : `Đồng hồ chạy liên tục ${cfg.timer / 60} phút và không tạm dừng được, như khi thi thật.`}
+              lockedAction={needsPrompt ? (SAMPLES_ENABLED ? { label: "Lấy đề ngẫu nhiên", onClick: activateRandom } : { label: "Nhập đề", onClick: goToPromptForm }) : { label: "Bắt đầu làm bài", onClick: startTest }}
               jump={jump}
               onLayout={setLastLayout}
             />
@@ -598,12 +658,29 @@ export default function App() {
 
       {/* Bản in: đề bài + lưới cỡ mm cố định, tách khỏi mọi thứ trên màn hình */}
       <div className="wg-print">
-        {prompt && <ActivePromptCard prompt={prompt} />}
+        {prompt && printPrompt && <ActivePromptCard prompt={prompt} />}
         <PrintPaper text={printBlank ? "" : text} {...paperLook} />
       </div>
 
       <ImageViewer images={images} index={viewing} onIndex={setViewing} onClose={() => setViewing(null)} />
       <RulesModal open={rulesOpen} onClose={() => setRulesOpen(false)} />
+      {sheetsModal && (
+        <SheetsModal
+          sheets={sheets}
+          alignFirst={sheetsModal.align}
+          activeId={paperLook.sheet?.id ?? ""}
+          onSave={saveSheet}
+          onRemove={async (sheet) => {
+            await removeSheet(sheet);
+            if (look.sheetId === sheet.id) setLook((prev) => ({ ...prev, sheetId: "", cellStyle: prev.cellStyle === "sheet" ? DEFAULT_CELL_STYLE : prev.cellStyle }));
+          }}
+          onUse={(sheetId) => {
+            setLook((prev) => ({ ...prev, sheetId, cellStyle: "sheet" }));
+            closeSheets();
+          }}
+          onClose={closeSheets}
+        />
+      )}
       <EssaysModal open={essaysOpen} essays={essays} onClose={() => setEssaysOpen(false)} onReopen={reopenEssay} onDelete={deleteEssay} />
       <ConfirmDialog
         open={confirm !== null}
